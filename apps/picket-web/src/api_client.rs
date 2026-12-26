@@ -1,11 +1,13 @@
 use dioxus::document;
 use picket_api_types::{
-    AssetAccountDto, AssetDto, AuditEventDto, CommandRuleDto, CreateAssetAccountRequest,
-    CreateAssetRequest, CreateCommandRuleRequest, CreateGroupRequest, CreateTicketRequest,
-    CreateTicketResponse, CreateUserRequest, LoginRequest, LoginResponse, PageResponse, PolicyDto,
+    AccessRequestDto, AgentDto, AssetAccountDto, AssetDto, AuditEventDto, CommandRuleDto,
+    CreateAccessRequestPayload, CreateAgentTokenRequest, CreateAgentTokenResponse,
+    CreateAssetAccountRequest, CreateAssetRequest, CreateCommandRuleRequest, CreateGroupRequest,
+    CreateTicketRequest, CreateTicketResponse, CreateUserRequest, CreateWebhookChannelRequest,
+    DecideAccessRequestPayload, LoginRequest, LoginResponse, PageResponse, PolicyDto,
     SessionCommandDto, SessionDto, SftpEntryDto, SimulatePolicyRequest, SimulatePolicyResponse,
     SshCaPublicKeyResponse, TerminateSessionRequest, TotpSetupResponse, UpdateGroupMembersRequest,
-    UpsertPolicyRequest, UserDto, UserGroupDto, VerifyTotpRequest,
+    UpsertPolicyRequest, UserDto, UserGroupDto, VerifyTotpRequest, WebhookChannelDto,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -358,4 +360,83 @@ pub async fn sftp_rm(
 pub async fn copy_to_clipboard(text: &str) {
     let text_js = serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
     let _ = document::eval(&format!("window.PicketBridge.copyText({text_js});")).await;
+}
+
+// === Reverse-Tunnel Agents ===
+pub async fn list_agents() -> Result<Vec<AgentDto>, ApiClientError> {
+    request_json("GET", "/api/v1/agents", None).await
+}
+
+pub async fn create_agent_token(
+    req: &CreateAgentTokenRequest,
+) -> Result<CreateAgentTokenResponse, ApiClientError> {
+    request_json("POST", "/api/v1/agents/tokens", to_val(req)).await
+}
+
+pub async fn revoke_agent(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/agents/{id}"), None).await
+}
+
+// === JIT Temporary Access Approvals & Webhooks ===
+pub async fn list_jit_requests(
+    status: Option<&str>,
+) -> Result<Vec<AccessRequestDto>, ApiClientError> {
+    let url = match status.filter(|s| !s.is_empty()) {
+        Some(st) => format!("/api/v1/jit/requests?status={}", encode_uri_component(st)),
+        None => "/api/v1/jit/requests".to_string(),
+    };
+    request_json("GET", &url, None).await
+}
+
+pub async fn create_jit_request(
+    req: &CreateAccessRequestPayload,
+) -> Result<AccessRequestDto, ApiClientError> {
+    request_json("POST", "/api/v1/jit/requests", to_val(req)).await
+}
+
+pub async fn approve_jit_request(id: Uuid, note: &str) -> Result<AccessRequestDto, ApiClientError> {
+    request_json(
+        "POST",
+        &format!("/api/v1/jit/requests/{id}/approve"),
+        to_val(&DecideAccessRequestPayload {
+            note: note.to_string(),
+        }),
+    )
+    .await
+}
+
+pub async fn deny_jit_request(id: Uuid, note: &str) -> Result<AccessRequestDto, ApiClientError> {
+    request_json(
+        "POST",
+        &format!("/api/v1/jit/requests/{id}/deny"),
+        to_val(&DecideAccessRequestPayload {
+            note: note.to_string(),
+        }),
+    )
+    .await
+}
+
+pub async fn revoke_jit_request(id: Uuid, note: &str) -> Result<AccessRequestDto, ApiClientError> {
+    request_json(
+        "POST",
+        &format!("/api/v1/jit/requests/{id}/revoke"),
+        to_val(&DecideAccessRequestPayload {
+            note: note.to_string(),
+        }),
+    )
+    .await
+}
+
+pub async fn list_webhooks() -> Result<Vec<WebhookChannelDto>, ApiClientError> {
+    request_json("GET", "/api/v1/webhooks", None).await
+}
+
+pub async fn create_webhook(
+    req: &CreateWebhookChannelRequest,
+) -> Result<WebhookChannelDto, ApiClientError> {
+    request_json("POST", "/api/v1/webhooks", to_val(req)).await
+}
+
+pub async fn delete_webhook(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/webhooks/{id}"), None).await
 }

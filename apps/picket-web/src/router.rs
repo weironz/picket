@@ -2,6 +2,8 @@
 
 use dioxus::prelude::*;
 
+use crate::pages::agents::AgentsPage;
+use crate::pages::approvals::ApprovalsPage;
 use crate::pages::assets::{AssetsPage, SettingsCaPage};
 use crate::pages::audit::{AuditHistoryPage, AuditLivePage, AuditSessionReplayPage};
 use crate::pages::login::{LoginPage, ProfilePage};
@@ -22,6 +24,10 @@ pub enum Route {
     Workspace {},
     #[route("/assets")]
     Assets {},
+    #[route("/agents")]
+    Agents {},
+    #[route("/approvals")]
+    Approvals {},
     #[route("/settings/ca")]
     SettingsCa {},
     #[route("/users")]
@@ -73,6 +79,16 @@ fn Workspace() -> Element {
 #[component]
 fn Assets() -> Element {
     rsx! { AssetsPage {} }
+}
+
+#[component]
+fn Agents() -> Element {
+    rsx! { AgentsPage {} }
+}
+
+#[component]
+fn Approvals() -> Element {
+    rsx! { ApprovalsPage {} }
 }
 
 #[component]

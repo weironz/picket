@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
 use picket_api_types::{
-    AssetAuthMode, AssetDto, AssetEnv, AssetProtocol, CreateAssetAccountRequest,
-    CreateAssetRequest, SecretType, SshCaPublicKeyResponse,
+    AgentDto, AgentStatus, AssetAuthMode, AssetDto, AssetEnv, AssetProtocol,
+    CreateAssetAccountRequest, CreateAssetRequest, SecretType, SshCaPublicKeyResponse,
 };
 use uuid::Uuid;
 
@@ -14,10 +14,12 @@ use crate::state::{AppContext, ConsoleShell};
 pub fn AssetsPage() -> Element {
     let mut ctx = use_context::<AppContext>();
     let mut assets = use_signal(Vec::<AssetDto>::new);
+    let mut agents = use_signal(Vec::<AgentDto>::new);
     let mut name = use_signal(String::new);
     let mut host = use_signal(|| "127.0.0.1".to_string());
     let mut port = use_signal(|| "22".to_string());
     let mut auth_mode = use_signal(|| "ssh_ca".to_string());
+    let mut selected_agent_id = use_signal(String::new);
     let mut env = use_signal(|| "dev".to_string());
 
     let mut selected_asset_id = use_signal(|| Option::<Uuid>::None);
@@ -30,6 +32,9 @@ pub fn AssetsPage() -> Element {
             match api_client::list_assets().await {
                 Ok(list) => assets.set(list),
                 Err(e) => ctx.show_error(e.to_string()),
+            }
+            if let Ok(agent_list) = api_client::list_agents().await {
+                agents.set(agent_list);
             }
         });
     };
@@ -44,7 +49,7 @@ pub fn AssetsPage() -> Element {
                 div { class: "pk-page-header",
                     div {
                         h1 { class: "pk-page-title", "资产与 Vault 凭据库" }
-                        p { class: "pk-page-desc", "纳管 SSH 主机资产，支持 5 分钟短效 SSH CA 免密证书或 ChaCha20-Poly1305 信封加密凭据代填。" }
+                        p { class: "pk-page-desc", "纳管 SSH 主机资产，支持 5 分钟短效 SSH CA 免密证书、Vault 信封加密代填以及反向穿透 Agent 私有网段路由。" }
                     }
                 }
 
@@ -73,23 +78,39 @@ pub fn AssetsPage() -> Element {
                                 }
                             }
                         }
-                        div { class: "pk-field",
-                            label { class: "pk-label", "认证接入模式" }
-                            select { class: "pk-select", value: "{auth_mode}", onchange: move |e| auth_mode.set(e.value()),
-                                option { value: "ssh_ca", "SSH CA 5 分钟短效证书免密（推荐）" }
-                                option { value: "vault", "Vault 信封加密密码 / 私钥透明代填" }
+                        div { class: "pk-grid-2",
+                            div { class: "pk-field",
+                                label { class: "pk-label", "认证接入模式" }
+                                select { class: "pk-select", value: "{auth_mode}", onchange: move |e| auth_mode.set(e.value()),
+                                    option { value: "ssh_ca", "SSH CA 5 分钟短效证书免密（推荐）" }
+                                    option { value: "vault", "Vault 信封加密密码 / 私钥透明代填" }
+                                }
+                            }
+                            div { class: "pk-field",
+                                label { class: "pk-label", "网络路由方式" }
+                                select { class: "pk-select", value: "{selected_agent_id}", onchange: move |e| selected_agent_id.set(e.value()),
+                                    option { value: "", "网关直连 (Direct TCP)" }
+                                    for ag in agents.read().iter().filter(|a| !matches!(a.status, AgentStatus::Revoked)) {
+                                        {
+                                            let st = if matches!(ag.status, AgentStatus::Online) { "在线" } else { "离线" };
+                                            let label = format!("穿透代理：{} ({st})", ag.name);
+                                            rsx! { option { value: "{ag.id}", "{label}" } }
+                                        }
+                                    }
+                                }
                             }
                         }
                         button {
                             class: "pk-btn pk-btn-primary",
                             onclick: move |_| {
+                                let agent_id = Uuid::parse_str(selected_agent_id.read().trim()).ok();
                                 let req = CreateAssetRequest {
                                     name: name.read().clone(),
                                     protocol: AssetProtocol::Ssh,
                                     host: host.read().clone(),
                                     port: port.read().parse().unwrap_or(22),
                                     auth_mode: if auth_mode.read().as_str() == "vault" { AssetAuthMode::Vault } else { AssetAuthMode::SshCa },
-                                    agent_id: None,
+                                    agent_id,
                                     env: match env.read().as_str() {
                                         "prod" => AssetEnv::Prod,
                                         "staging" => AssetEnv::Staging,

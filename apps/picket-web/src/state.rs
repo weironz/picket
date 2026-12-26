@@ -60,7 +60,7 @@ pub fn ConsoleShell(active: String, children: Element) -> Element {
                         div { class: "pk-brand-badge", "P" }
                         div {
                             div { class: "pk-brand-title", "Picket" }
-                            div { class: "pk-brand-sub", "零信任堡垒机 v0.1" }
+                            div { class: "pk-brand-sub", "零信任堡垒机 v0.2" }
                         }
                     }
                     nav { class: "pk-nav",
@@ -71,9 +71,19 @@ pub fn ConsoleShell(active: String, children: Element) -> Element {
                             "终端工作台"
                         }
                         Link {
+                            to: Route::Approvals {},
+                            class: if active == "approvals" { "pk-nav-item active" } else { "pk-nav-item" },
+                            "JIT 提权审批"
+                        }
+                        Link {
                             to: Route::Assets {},
                             class: if active == "assets" { "pk-nav-item active" } else { "pk-nav-item" },
                             "资产与凭据库"
+                        }
+                        Link {
+                            to: Route::Agents {},
+                            class: if active == "agents" { "pk-nav-item active" } else { "pk-nav-item" },
+                            "反向穿透代理"
                         }
                         Link {
                             to: Route::SettingsCa {},

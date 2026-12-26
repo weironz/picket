@@ -37,6 +37,7 @@ pub fn PoliciesPage() -> Element {
     let mut sim_ip = use_signal(|| "10.1.30.49".to_string());
     let mut sim_hour = use_signal(|| "14".to_string());
     let mut sim_mfa = use_signal(|| true);
+    let mut sim_jit = use_signal(|| false);
     let mut sim_result = use_signal(|| Option::<SimulatePolicyResponse>::None);
 
     let reload = move || {
@@ -200,14 +201,24 @@ pub fn PoliciesPage() -> Element {
                                 input { class: "pk-input pk-mono", value: "{sim_hour}", oninput: move |e| sim_hour.set(e.value()) }
                             }
                         }
-                        div { style: "display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;",
-                            label { style: "display: flex; align-items: center; gap: 8px; font-size: 13px;",
-                                input {
-                                    r#type: "checkbox",
-                                    checked: *sim_mfa.read(),
-                                    onchange: move |e| sim_mfa.set(e.checked()),
+                        div { style: "display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;",
+                            div { style: "display: flex; gap: 16px; flex-wrap: wrap;",
+                                label { style: "display: flex; align-items: center; gap: 8px; font-size: 13px;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: *sim_mfa.read(),
+                                        onchange: move |e| sim_mfa.set(e.checked()),
+                                    }
+                                    "已通过 MFA 双因素校验"
                                 }
-                                "已通过 MFA 双因素校验"
+                                label { style: "display: flex; align-items: center; gap: 8px; font-size: 13px;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: *sim_jit.read(),
+                                        onchange: move |e| sim_jit.set(e.checked()),
+                                    }
+                                    "已持有有效 JIT 审批工单"
+                                }
                             }
                             button {
                                 class: "pk-btn pk-btn-primary",
@@ -224,7 +235,7 @@ pub fn PoliciesPage() -> Element {
                                         client_ip: sim_ip.read().clone(),
                                         mfa_verified: *sim_mfa.read(),
                                         local_hour: sim_hour.read().parse().unwrap_or(12),
-                                        has_approved_ticket: false,
+                                        has_approved_ticket: *sim_jit.read(),
                                     };
                                     spawn(async move {
                                         match api_client::simulate_policy(&req).await {

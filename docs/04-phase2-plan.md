@@ -144,7 +144,7 @@ flowchart TD
   - 升级 `apps/picket-web/src/pages/assets.rs`：新建资产时可选直连或绑定指定 `picket-agent` 反向隧道节点；
   - 升级 `apps/picket-web/src/pages/policies.rs`：模拟器增加「已持有有效 JIT 审批工单（`has_approved_ticket`）」开关！
 - **验收标准**：
-  - [ ] `just check` + `just build-web` 编译通过，浏览器实机巡检确认 `/agents` 与 `/approvals` 交互无异常。
+  - [x] `just check` + `just build-web` 编译通过，浏览器实机巡检确认 `/agents` 与 `/approvals` 交互无异常。
 
 ---
 

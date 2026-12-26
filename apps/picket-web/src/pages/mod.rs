@@ -1,3 +1,5 @@
+pub mod agents;
+pub mod approvals;
 pub mod assets;
 pub mod audit;
 pub mod login;
