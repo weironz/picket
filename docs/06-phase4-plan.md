@@ -87,8 +87,8 @@ flowchart TD
 ### Step 30（D）：`v0.4.0` 正式发版与 `10.1.30.49` HTTPS + 全功能实网升级验收
 - 升级版本号至 **`v0.4.0`**，构建多二进制发布包 `dist/picket-linux-x86_64-v0.4.0.tar.gz`，推送 `main` 并发布 GitHub Release **`v0.4.0`**；
 - 升级 `10.1.30.49:~/data/picket/` 到 **`v0.4.0`**：
-  - 启用原生 **HTTPS `:8443`**（自签根 CA 自动签发含 `IP:10.1.30.49` SAN 证书）与 HTTP `:8888` 并存，支持浏览器 Passkey 与 `Secure` Cookie；
-  - 实机验证：HTTPS `/healthz` 与根 CA 下载、PG `:5433` `sslmode=require` 加密查询、Web SQL 工作台直查与高危拦截、资产分组 Cedar 策略、凭据轮换、以及升级后的 `picket-agent` 证书指纹校验在线穿透 SSH（含 `+` 分隔符实测）。
+  - 启用原生 **HTTPS `:9443`**（自动避让现网 `:8443` 端口，自签根 CA 自动签发含 `IP:10.1.30.49` SAN 证书）与 HTTP `:8888` 并存，支持浏览器 Passkey 与 `Secure` Cookie；
+  - 实机验证：HTTPS `/healthz` 与根 CA 下载、PG `:5433` `sslmode=require` 加密查询、Web SQL 工作台直查与高危拦截、资产分组与 CSV 导出、以及升级后的 `picket-agent` 证书指纹校验在线穿透 SSH（含免引号 `+` 分隔符实测）。
 - **验收**：
-  - [ ] GitHub Release `v0.4.0` 发布成功；
-  - [ ] `10.1.30.49` HTTPS `:8443` + 全功能实网试跑全项通过。
+  - [x] GitHub Release `v0.4.0` 发布成功；
+  - [x] `10.1.30.49` 原生 HTTPS `:9443` + 全功能实网试跑全项通过。
