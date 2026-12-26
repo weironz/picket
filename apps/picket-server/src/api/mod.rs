@@ -1,3 +1,4 @@
+pub mod agents;
 pub mod assets;
 pub mod audit;
 pub mod auth;
@@ -13,7 +14,7 @@ use axum::routing::{delete, get, post, put};
 use crate::state::AppState;
 use crate::ws;
 
-/// Mount all `/api/v1/*` Control Plane, SFTP, Audit, and WebSocket routes.
+/// Mount all `/api/v1/*` Control Plane, SFTP, Audit, Agent Tunnel, and WebSocket routes.
 pub fn router() -> Router<AppState> {
     Router::new()
         // Auth, MFA, OIDC & System CA
@@ -30,6 +31,12 @@ pub fn router() -> Router<AppState> {
         .route("/users/{id}", delete(users::delete_user))
         .route("/groups", get(users::list_groups).post(users::create_group))
         .route("/groups/{id}/members", put(users::update_group_members))
+        // Reverse-Tunnel Agents & Enrollment
+        .route("/agents", get(agents::list_agents))
+        .route("/agents/tokens", post(agents::create_enrollment_token))
+        .route("/agents/enroll", post(agents::enroll_agent))
+        .route("/agents/{id}", delete(agents::revoke_agent))
+        .route("/agent/tunnel", get(agents::agent_tunnel_ws))
         // Assets & Vault-sealed Accounts
         .route(
             "/assets",

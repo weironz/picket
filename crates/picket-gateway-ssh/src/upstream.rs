@@ -4,6 +4,7 @@ use std::time::Duration;
 use picket_ca::{DEFAULT_SSH_CERT_TTL_SECS, EphemeralSshCertParams, SshCaService};
 use picket_core::AppError;
 use picket_db::{AssetAccountRow, AssetRow, PicketRepo};
+use picket_tunnel::AgentTunnelRegistry;
 use picket_vault::VaultService;
 use russh::client::{self, AuthResult};
 use russh::keys::{HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
@@ -45,27 +46,36 @@ impl client::Handler for HostKeyVerifier {
     }
 }
 
-/// Shared upstream connector supporting dual-track authentication:
+/// Shared upstream connector supporting dual-track authentication and transparent reverse-tunnel routing:
 /// 1. Zero-Trust `ssh_ca`: 5-minute ephemeral OpenSSH User Certificate (zero static secrets)
 /// 2. Legacy `vault`: Envelope-decrypted password or SSH private key (zeroized immediately after handshake)
+/// 3. Reverse Tunnel: when `asset.agent_id` is set, dials through `AgentTunnelRegistry` (zero inbound ports)
 #[derive(Clone)]
 pub struct UpstreamConnector {
     repo: PicketRepo,
     vault: VaultService,
     ssh_ca: SshCaService,
+    tunnel_registry: AgentTunnelRegistry,
 }
 
 impl UpstreamConnector {
     #[must_use]
-    pub const fn new(repo: PicketRepo, vault: VaultService, ssh_ca: SshCaService) -> Self {
+    pub fn new(repo: PicketRepo, vault: VaultService, ssh_ca: SshCaService) -> Self {
         Self {
             repo,
             vault,
             ssh_ca,
+            tunnel_registry: AgentTunnelRegistry::new(),
         }
     }
 
-    /// Connect and authenticate to a managed SSH asset account.
+    #[must_use]
+    pub fn with_tunnel_registry(mut self, tunnel_registry: AgentTunnelRegistry) -> Self {
+        self.tunnel_registry = tunnel_registry;
+        self
+    }
+
+    /// Connect and authenticate to a managed SSH asset account (direct TCP or via `picket-agent` reverse tunnel).
     pub async fn connect_and_authenticate(
         &self,
         session_id: Uuid,
@@ -87,14 +97,36 @@ impl UpstreamConnector {
 
         let port = u16::try_from(asset.port)
             .map_err(|_| AppError::Config(format!("invalid asset port: {}", asset.port)))?;
-        let mut handle = client::connect(cfg, (asset.host.as_str(), port), verifier)
-            .await
-            .map_err(|e| {
-                AppError::Protocol(format!(
-                    "failed to connect to upstream SSH {}:{}: {e}",
-                    asset.host, port
-                ))
-            })?;
+        let mut handle = if let Some(agent_id) = asset.agent_id {
+            let tunnel_stream = self
+                .tunnel_registry
+                .open_tcp_stream(agent_id, &asset.host, port, session_id)
+                .await?;
+            info!(
+                %session_id,
+                %agent_id,
+                asset = %asset.name,
+                target = %format!("{}:{}", asset.host, port),
+                "opened reverse-tunnel stream for upstream SSH"
+            );
+            client::connect_stream(cfg, tunnel_stream, verifier)
+                .await
+                .map_err(|e| {
+                    AppError::Protocol(format!(
+                        "failed to handshake upstream SSH {}:{} over agent {agent_id}: {e}",
+                        asset.host, port
+                    ))
+                })?
+        } else {
+            client::connect(cfg, (asset.host.as_str(), port), verifier)
+                .await
+                .map_err(|e| {
+                    AppError::Protocol(format!(
+                        "failed to connect to upstream SSH {}:{}: {e}",
+                        asset.host, port
+                    ))
+                })?
+        };
 
         // Persist TOFU host key fingerprint if none was recorded yet.
         let observed_fp_value = observed_fp.lock().ok().and_then(|guard| guard.clone());

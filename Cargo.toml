@@ -10,6 +10,7 @@ members = [
     "crates/picket-policy",
     "crates/picket-audit",
     "crates/picket-gateway-ssh",
+    "crates/picket-tunnel",
     "crates/picket-mcp",
     "crates/picket-ai",
     "apps/picket-web",
@@ -42,6 +43,7 @@ picket-ca = { version = "0.1.0", path = "crates/picket-ca" }
 picket-iam = { version = "0.1.0", path = "crates/picket-iam" }
 picket-policy = { version = "0.1.0", path = "crates/picket-policy" }
 picket-audit = { version = "0.1.0", path = "crates/picket-audit" }
+picket-tunnel = { version = "0.1.0", path = "crates/picket-tunnel" }
 picket-gateway-ssh = { version = "0.1.0", path = "crates/picket-gateway-ssh" }
 dashmap = "6.1"
 
@@ -58,8 +60,11 @@ async-trait = "0.1"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "io-util", "signal", "sync", "time"] }
 axum = { version = "0.8", features = ["json", "ws", "macros", "multipart"] }
 tower-http = { version = "0.6", features = ["cors", "trace", "limit"] }
-tokio-util = { version = "0.7", features = ["io"] }
+tokio-util = { version = "0.7", features = ["io", "compat"] }
 futures-util = "0.3"
+yamux = "0.13"
+ipnet = "2.11"
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
 rust-embed = "8.7"
 mime_guess = "2.0"
 clap = { version = "4.6", features = ["derive", "env"] }

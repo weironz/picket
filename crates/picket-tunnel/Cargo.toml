@@ -1,0 +1,27 @@
+[package]
+name = "picket-tunnel"
+description = "Zero-inbound-port multiplexed reverse penetration tunnel (WebSocket + Yamux) for Picket"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+dashmap.workspace = true
+futures-util.workspace = true
+ipnet.workspace = true
+picket-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+yamux.workspace = true

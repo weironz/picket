@@ -106,8 +106,8 @@ flowchart TD
   - `apps/picket-server/src/api/agents.rs`：
     - `GET /api/v1/agents`、`POST /api/v1/agents/tokens`、`POST /api/v1/agents/enroll`、`DELETE /api/v1/agents/{id}`、`GET /api/v1/agent/tunnel`（WS 反向隧道接入点）。
 - **验收标准**：
-  - [ ] 端到端集成测试：创建绑定 `agent_id` 的资产 -> 启动 `picket-agent` 反向连入 `picket-server` -> 通过 `UpstreamConnector`（Web SSH + 原生 SSH `2222`）穿透连接无直连路由的靶机执行 `whoami` 成功；
-  - [ ] 安全测试：未授权 CIDR 目标被 `picket-agent` 拒绝返回 `cidr_not_allowed`；Agent 断开后自动重连恢复可用。
+  - [x] 端到端集成测试：创建绑定 `agent_id` 的资产 -> 启动 `picket-agent` 反向连入 `picket-server` -> 通过 `UpstreamConnector`（Web SSH + 原生 SSH `2222`）穿透连接无直连路由的靶机执行 `whoami` 成功；
+  - [x] 安全测试：未授权 CIDR 目标被 `picket-agent` 拒绝返回 `cidr_not_allowed`；Agent 断开后自动重连恢复可用。
 
 ---
 

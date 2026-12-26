@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use picket_audit::{AsyncCommandWriter, CommandRiskMatcher, RecordingStore};
-use picket_ca::SshCaService;
+use picket_ca::{SshCaService, X509CaService};
 use picket_core::{AppError, ControlEventBus, MasterKey, NodeRole, PicketConfig};
 use picket_db::{
     PgControlEventBus, PgPool, PgTicketStore, PicketRepo, connect_pool, ensure_upcoming_partitions,
@@ -11,6 +11,7 @@ use picket_db::{
 use picket_gateway_ssh::{ActiveSessionRegistry, SshGatewayDeps, UpstreamConnector};
 use picket_iam::{IamService, OidcClient, ensure_bootstrap_admin};
 use picket_policy::PolicyEvaluator;
+use picket_tunnel::AgentTunnelRegistry;
 use picket_vault::VaultService;
 use tracing::{info, warn};
 
@@ -27,6 +28,7 @@ pub struct AppState {
     pub event_bus: Arc<PgControlEventBus>,
     pub vault: VaultService,
     pub ssh_ca: SshCaService,
+    pub x509_ca: X509CaService,
     pub iam: IamService,
     pub oidc: Option<OidcClient>,
     pub policy_evaluator: PolicyEvaluator,
@@ -34,11 +36,12 @@ pub struct AppState {
     pub command_writer: AsyncCommandWriter,
     pub recording_store: RecordingStore,
     pub registry: ActiveSessionRegistry,
+    pub tunnel_registry: AgentTunnelRegistry,
     pub upstream: UpstreamConnector,
 }
 
 impl AppState {
-    /// Initialize all Picket subsystems (PostgreSQL + migrations + Vault + SSH CA + IAM + Cedar + Audit + Gateway).
+    /// Initialize all Picket subsystems (PostgreSQL + migrations + Vault + SSH/X.509 CA + IAM + Cedar + Audit + Tunnel + Gateway).
     pub async fn init(config: &PicketConfig) -> Result<Self, AppError> {
         let database_url = config.database_url.as_deref().ok_or_else(|| {
             AppError::Config("DATABASE_URL is required to start picket-server".into())
@@ -58,6 +61,7 @@ impl AppState {
 
         let vault = VaultService::init(pool.clone(), master_key).await?;
         let ssh_ca = SshCaService::init(&pool, &vault).await?;
+        let x509_ca = X509CaService::init(&pool, &vault).await?;
 
         let bootstrap = ensure_bootstrap_admin(
             &pool,
@@ -85,7 +89,9 @@ impl AppState {
         let command_writer = AsyncCommandWriter::spawn(repo.clone());
         let recording_store = RecordingStore::from_config(&config.storage)?;
         let registry = ActiveSessionRegistry::new(event_bus_trait);
-        let upstream = UpstreamConnector::new(repo.clone(), vault.clone(), ssh_ca.clone());
+        let tunnel_registry = AgentTunnelRegistry::new();
+        let upstream = UpstreamConnector::new(repo.clone(), vault.clone(), ssh_ca.clone())
+            .with_tunnel_registry(tunnel_registry.clone());
 
         // Background worker: periodically purge expired one-time connection tickets and user sessions.
         let purge_tickets = ticket_store.clone();
@@ -116,6 +122,7 @@ impl AppState {
             event_bus,
             vault,
             ssh_ca,
+            x509_ca,
             iam,
             oidc,
             policy_evaluator,
@@ -123,6 +130,7 @@ impl AppState {
             command_writer,
             recording_store,
             registry,
+            tunnel_registry,
             upstream,
         })
     }
