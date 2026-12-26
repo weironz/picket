@@ -16,3 +16,6 @@ web = ["dioxus/web"]
 [dependencies]
 dioxus.workspace = true
 picket-api-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

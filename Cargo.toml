@@ -100,3 +100,8 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+strip = "none"

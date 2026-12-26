@@ -1,0 +1,111 @@
+#![allow(unreachable_code)]
+
+use dioxus::prelude::*;
+
+use crate::pages::assets::{AssetsPage, SettingsCaPage};
+use crate::pages::audit::{AuditHistoryPage, AuditLivePage, AuditSessionReplayPage};
+use crate::pages::login::{LoginPage, ProfilePage};
+use crate::pages::policies::{PoliciesPage, RiskRulesPage};
+use crate::pages::users::UsersPage;
+use crate::pages::workspace::WorkspacePage;
+
+#[derive(Debug, Clone, Routable, PartialEq)]
+#[rustfmt::skip]
+pub enum Route {
+    #[route("/")]
+    Home {},
+    #[route("/login")]
+    Login {},
+    #[route("/profile")]
+    Profile {},
+    #[route("/workspace")]
+    Workspace {},
+    #[route("/assets")]
+    Assets {},
+    #[route("/settings/ca")]
+    SettingsCa {},
+    #[route("/users")]
+    Users {},
+    #[route("/policies")]
+    Policies {},
+    #[route("/risk-rules")]
+    RiskRules {},
+    #[route("/audit/live")]
+    AuditLive {},
+    #[route("/audit/history")]
+    AuditHistory {},
+    #[route("/audit/sessions/:id")]
+    AuditSessionReplay { id: String },
+}
+
+#[component]
+fn Home() -> Element {
+    let ctx = use_context::<crate::state::AppContext>();
+    if !*ctx.auth_checked.read() {
+        return rsx! {
+            div { class: "pk-login-wrap",
+                div { style: "color: var(--text-secondary);", "Loading Picket Zero-Trust PAM..." }
+            }
+        };
+    }
+    if ctx.current_user.read().is_some() {
+        rsx! { WorkspacePage {} }
+    } else {
+        rsx! { LoginPage {} }
+    }
+}
+
+#[component]
+fn Login() -> Element {
+    rsx! { LoginPage {} }
+}
+
+#[component]
+fn Profile() -> Element {
+    rsx! { ProfilePage {} }
+}
+
+#[component]
+fn Workspace() -> Element {
+    rsx! { WorkspacePage {} }
+}
+
+#[component]
+fn Assets() -> Element {
+    rsx! { AssetsPage {} }
+}
+
+#[component]
+fn SettingsCa() -> Element {
+    rsx! { SettingsCaPage {} }
+}
+
+#[component]
+fn Users() -> Element {
+    rsx! { UsersPage {} }
+}
+
+#[component]
+fn Policies() -> Element {
+    rsx! { PoliciesPage {} }
+}
+
+#[component]
+fn RiskRules() -> Element {
+    rsx! { RiskRulesPage {} }
+}
+
+#[component]
+fn AuditLive() -> Element {
+    rsx! { AuditLivePage {} }
+}
+
+#[component]
+fn AuditHistory() -> Element {
+    rsx! { AuditHistoryPage {} }
+}
+
+#[component]
+fn AuditSessionReplay(id: String) -> Element {
+    rsx! { AuditSessionReplayPage { id } }
+}

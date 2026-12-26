@@ -1,0 +1,361 @@
+use dioxus::document;
+use picket_api_types::{
+    AssetAccountDto, AssetDto, AuditEventDto, CommandRuleDto, CreateAssetAccountRequest,
+    CreateAssetRequest, CreateCommandRuleRequest, CreateGroupRequest, CreateTicketRequest,
+    CreateTicketResponse, CreateUserRequest, LoginRequest, LoginResponse, PageResponse, PolicyDto,
+    SessionCommandDto, SessionDto, SftpEntryDto, SimulatePolicyRequest, SimulatePolicyResponse,
+    SshCaPublicKeyResponse, TerminateSessionRequest, TotpSetupResponse, UpdateGroupMembersRequest,
+    UpsertPolicyRequest, UserDto, UserGroupDto, VerifyTotpRequest,
+};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use uuid::Uuid;
+
+#[derive(Debug, Clone)]
+pub struct ApiClientError {
+    pub status: u16,
+    pub message: String,
+}
+
+impl std::fmt::Display for ApiClientError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "HTTP {}: {}", self.status, self.message)
+    }
+}
+
+async fn request_json<T: DeserializeOwned>(
+    method: &str,
+    url: &str,
+    body: Option<serde_json::Value>,
+) -> Result<T, ApiClientError> {
+    let method_js = serde_json::to_string(method).unwrap_or_else(|_| "\"GET\"".into());
+    let url_js = serde_json::to_string(url).unwrap_or_else(|_| "\"/\"".into());
+    let body_js = match body {
+        Some(v) => serde_json::to_string(&v).unwrap_or_else(|_| "null".into()),
+        None => "null".to_string(),
+    };
+
+    let script = format!(
+        "const r = await window.PicketBridge.apiRequest({method_js}, {url_js}, {body_js}); return r;"
+    );
+
+    let val: serde_json::Value = document::eval(&script).await.map_err(|e| ApiClientError {
+        status: 0,
+        message: format!("JS bridge error: {e:?}"),
+    })?;
+
+    let ok = val
+        .get("ok")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let status = val
+        .get("status")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0) as u16;
+
+    if !ok {
+        let msg = val
+            .get("json")
+            .and_then(|j| j.get("error").or_else(|| j.get("message")))
+            .and_then(serde_json::Value::as_str)
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                val.get("text")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+            })
+            .unwrap_or_else(|| "Request failed".to_string());
+        return Err(ApiClientError {
+            status,
+            message: msg,
+        });
+    }
+
+    let json_val = val.get("json").cloned().unwrap_or(serde_json::Value::Null);
+    serde_json::from_value(json_val).map_err(|e| ApiClientError {
+        status,
+        message: format!("Failed to parse API response: {e}"),
+    })
+}
+
+async fn request_text(method: &str, url: &str) -> Result<String, ApiClientError> {
+    let method_js = serde_json::to_string(method).unwrap_or_else(|_| "\"GET\"".into());
+    let url_js = serde_json::to_string(url).unwrap_or_else(|_| "\"/\"".into());
+    let script = format!(
+        "const r = await window.PicketBridge.apiRequest({method_js}, {url_js}, null); return r;"
+    );
+    let val: serde_json::Value = document::eval(&script).await.map_err(|e| ApiClientError {
+        status: 0,
+        message: format!("JS bridge error: {e:?}"),
+    })?;
+    let ok = val
+        .get("ok")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let status = val
+        .get("status")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0) as u16;
+    let text = val
+        .get("text")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    if !ok {
+        return Err(ApiClientError {
+            status,
+            message: text,
+        });
+    }
+    Ok(text)
+}
+
+fn to_val<B: Serialize>(body: &B) -> Option<serde_json::Value> {
+    serde_json::to_value(body).ok()
+}
+
+pub fn encode_uri_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        }
+    }
+    out
+}
+
+// === Auth, MFA & CA ===
+pub async fn login(req: &LoginRequest) -> Result<LoginResponse, ApiClientError> {
+    request_json("POST", "/api/v1/auth/login", to_val(req)).await
+}
+
+pub async fn logout() -> Result<serde_json::Value, ApiClientError> {
+    request_json("POST", "/api/v1/auth/logout", None).await
+}
+
+pub async fn me() -> Result<LoginResponse, ApiClientError> {
+    request_json("GET", "/api/v1/auth/me", None).await
+}
+
+pub async fn totp_setup() -> Result<TotpSetupResponse, ApiClientError> {
+    request_json("POST", "/api/v1/auth/totp/setup", None).await
+}
+
+pub async fn totp_verify(req: &VerifyTotpRequest) -> Result<serde_json::Value, ApiClientError> {
+    request_json("POST", "/api/v1/auth/totp/verify", to_val(req)).await
+}
+
+pub async fn get_ssh_user_ca() -> Result<SshCaPublicKeyResponse, ApiClientError> {
+    request_json("GET", "/api/v1/ca/ssh-user", None).await
+}
+
+// === Users & Groups ===
+pub async fn list_users() -> Result<Vec<UserDto>, ApiClientError> {
+    request_json("GET", "/api/v1/users", None).await
+}
+
+pub async fn create_user(req: &CreateUserRequest) -> Result<UserDto, ApiClientError> {
+    request_json("POST", "/api/v1/users", to_val(req)).await
+}
+
+pub async fn delete_user(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/users/{id}"), None).await
+}
+
+pub async fn list_groups() -> Result<Vec<UserGroupDto>, ApiClientError> {
+    request_json("GET", "/api/v1/groups", None).await
+}
+
+pub async fn create_group(req: &CreateGroupRequest) -> Result<UserGroupDto, ApiClientError> {
+    request_json("POST", "/api/v1/groups", to_val(req)).await
+}
+
+pub async fn update_group_members(
+    group_id: Uuid,
+    req: &UpdateGroupMembersRequest,
+) -> Result<serde_json::Value, ApiClientError> {
+    request_json(
+        "PUT",
+        &format!("/api/v1/groups/{group_id}/members"),
+        to_val(req),
+    )
+    .await
+}
+
+// === Assets & Vault Accounts ===
+pub async fn list_assets() -> Result<Vec<AssetDto>, ApiClientError> {
+    request_json("GET", "/api/v1/assets", None).await
+}
+
+pub async fn create_asset(req: &CreateAssetRequest) -> Result<AssetDto, ApiClientError> {
+    request_json("POST", "/api/v1/assets", to_val(req)).await
+}
+
+pub async fn delete_asset(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/assets/{id}"), None).await
+}
+
+pub async fn create_asset_account(
+    asset_id: Uuid,
+    req: &CreateAssetAccountRequest,
+) -> Result<AssetAccountDto, ApiClientError> {
+    request_json(
+        "POST",
+        &format!("/api/v1/assets/{asset_id}/accounts"),
+        to_val(req),
+    )
+    .await
+}
+
+pub async fn delete_asset_account(
+    asset_id: Uuid,
+    account_id: Uuid,
+) -> Result<serde_json::Value, ApiClientError> {
+    request_json(
+        "DELETE",
+        &format!("/api/v1/assets/{asset_id}/accounts/{account_id}"),
+        None,
+    )
+    .await
+}
+
+// === Cedar Policies & Command Risk Rules ===
+pub async fn list_policies() -> Result<Vec<PolicyDto>, ApiClientError> {
+    request_json("GET", "/api/v1/policies", None).await
+}
+
+pub async fn create_policy(req: &UpsertPolicyRequest) -> Result<PolicyDto, ApiClientError> {
+    request_json("POST", "/api/v1/policies", to_val(req)).await
+}
+
+pub async fn update_policy(
+    id: Uuid,
+    req: &UpsertPolicyRequest,
+) -> Result<PolicyDto, ApiClientError> {
+    request_json("PUT", &format!("/api/v1/policies/{id}"), to_val(req)).await
+}
+
+pub async fn delete_policy(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/policies/{id}"), None).await
+}
+
+pub async fn simulate_policy(
+    req: &SimulatePolicyRequest,
+) -> Result<SimulatePolicyResponse, ApiClientError> {
+    request_json("POST", "/api/v1/policies/simulate", to_val(req)).await
+}
+
+pub async fn list_command_rules() -> Result<Vec<CommandRuleDto>, ApiClientError> {
+    request_json("GET", "/api/v1/command-rules", None).await
+}
+
+pub async fn create_command_rule(
+    req: &CreateCommandRuleRequest,
+) -> Result<CommandRuleDto, ApiClientError> {
+    request_json("POST", "/api/v1/command-rules", to_val(req)).await
+}
+
+pub async fn delete_command_rule(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/command-rules/{id}"), None).await
+}
+
+// === Tickets, Sessions & Audit ===
+pub async fn create_ticket(
+    req: &CreateTicketRequest,
+) -> Result<CreateTicketResponse, ApiClientError> {
+    request_json("POST", "/api/v1/sessions/ticket", to_val(req)).await
+}
+
+pub async fn list_sessions(status: Option<&str>) -> Result<Vec<SessionDto>, ApiClientError> {
+    let url = match status {
+        Some(st) => format!("/api/v1/sessions?status={}", encode_uri_component(st)),
+        None => "/api/v1/sessions".to_string(),
+    };
+    request_json("GET", &url, None).await
+}
+
+pub async fn get_session(id: Uuid) -> Result<SessionDto, ApiClientError> {
+    request_json("GET", &format!("/api/v1/sessions/{id}"), None).await
+}
+
+pub async fn terminate_session(
+    id: Uuid,
+    reason: &str,
+) -> Result<serde_json::Value, ApiClientError> {
+    let req = TerminateSessionRequest {
+        reason: reason.to_string(),
+    };
+    request_json(
+        "POST",
+        &format!("/api/v1/sessions/{id}/terminate"),
+        to_val(&req),
+    )
+    .await
+}
+
+pub async fn search_commands(
+    q: Option<&str>,
+    session_id: Option<Uuid>,
+) -> Result<PageResponse<SessionCommandDto>, ApiClientError> {
+    let mut params = Vec::new();
+    if let Some(search) = q.filter(|s| !s.trim().is_empty()) {
+        params.push(format!("q={}", encode_uri_component(search.trim())));
+    }
+    if let Some(sid) = session_id {
+        params.push(format!("session_id={sid}"));
+    }
+    let url = if params.is_empty() {
+        "/api/v1/audit/commands?page_size=100".to_string()
+    } else {
+        format!("/api/v1/audit/commands?page_size=100&{}", params.join("&"))
+    };
+    request_json("GET", &url, None).await
+}
+
+pub async fn list_audit_events() -> Result<Vec<AuditEventDto>, ApiClientError> {
+    request_json("GET", "/api/v1/audit/events?limit=100", None).await
+}
+
+pub async fn fetch_recording_cast(session_id: Uuid) -> Result<String, ApiClientError> {
+    request_text(
+        "GET",
+        &format!("/api/v1/audit/recordings/{session_id}/stream"),
+    )
+    .await
+}
+
+// === Streaming Web SFTP ===
+pub async fn sftp_ls(
+    asset_id: Uuid,
+    account_id: Uuid,
+    path: &str,
+) -> Result<Vec<SftpEntryDto>, ApiClientError> {
+    let url = format!(
+        "/api/v1/sftp/{asset_id}/{account_id}/ls?path={}",
+        encode_uri_component(path)
+    );
+    request_json("GET", &url, None).await
+}
+
+pub async fn sftp_rm(
+    asset_id: Uuid,
+    account_id: Uuid,
+    path: &str,
+) -> Result<serde_json::Value, ApiClientError> {
+    let url = format!(
+        "/api/v1/sftp/{asset_id}/{account_id}/rm?path={}",
+        encode_uri_component(path)
+    );
+    request_json("DELETE", &url, None).await
+}
+
+pub async fn copy_to_clipboard(text: &str) {
+    let text_js = serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
+    let _ = document::eval(&format!("window.PicketBridge.copyText({text_js});")).await;
+}

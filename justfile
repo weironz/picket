@@ -121,6 +121,10 @@ test *args:
 # Build production Dioxus WASM web assets into apps/picket-web/dist
 build-web:
     dx build --package picket-web --platform web --release
+    rm -rf apps/picket-web/dist
+    mkdir -p apps/picket-web/dist
+    cp -a target/dx/picket-web/release/web/public/. apps/picket-web/dist/
+    @echo "✅ Synced production Web UI bundle into apps/picket-web/dist"
 
 # Build single self-contained production binary (embedding Web UI) and package tarball + SHA256
 build-release version="dev": build-web

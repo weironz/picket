@@ -4351,6 +4351,9 @@ version = "0.1.0"
 dependencies = [
  "dioxus",
  "picket-api-types",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
