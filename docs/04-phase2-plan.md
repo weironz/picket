@@ -191,7 +191,7 @@ flowchart TD
     - `picket request <asset> --account ops --duration 60 --reason "..."`（命令行发起 JIT 提权工单并轮询审批结果）；
     - `picket agents`（查看在线反向穿透 Agent 状态）。
 - **验收标准**：
-  - [ ] CLI 集成测试验证 `login`、`ls`、`request`、`agents` 全流程对接 `picket-server` 返回预期结果。
+  - [x] CLI 集成测试验证 `login`、`ls`、`request`、`agents` 全流程对接 `picket-server` 返回预期结果。
 
 ---
 

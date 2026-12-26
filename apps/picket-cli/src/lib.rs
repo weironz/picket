@@ -1,0 +1,350 @@
+//! Zero-Trust operations CLI (`picket`) supporting login, asset discovery, JIT requests, agent status, and native SSH proxy launch.
+
+pub mod api;
+pub mod config;
+
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
+
+use clap::{Parser, Subcommand};
+use picket_api_types::{AccessRequestStatus, CreateAccessRequestPayload};
+use picket_core::AppError;
+
+use crate::api::PicketCliClient;
+use crate::config::CliSessionConfig;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "picket",
+    version,
+    about = "Picket Zero-Trust PAM CLI (login / ls / ssh / request / agents)"
+)]
+pub struct PicketCli {
+    /// Path to CLI session config file (defaults to ~/.config/picket/session.json)
+    #[arg(long, global = true, env = "PICKET_CLI_CONFIG")]
+    pub config: Option<PathBuf>,
+
+    #[command(subcommand)]
+    pub command: PicketCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PicketCommand {
+    /// Authenticate against a Picket Control Plane and save an encrypted-at-rest 0600 session file.
+    Login {
+        /// Control Plane base URL (e.g. https://picket.example.com or http://10.1.30.49:8888)
+        #[arg(long, env = "PICKET_SERVER_URL")]
+        server: String,
+
+        /// Picket username
+        #[arg(short, long)]
+        user: String,
+
+        /// Password (if omitted, reads from stdin or PICKET_PASSWORD env)
+        #[arg(short, long, env = "PICKET_PASSWORD")]
+        password: Option<String>,
+
+        /// Optional 6-digit TOTP MFA code
+        #[arg(long)]
+        totp: Option<String>,
+    },
+
+    /// Display currently logged-in Picket identity.
+    Whoami,
+
+    /// List managed assets with environment, auth mode, tunnel routing, and accounts.
+    Ls {
+        /// Optional environment filter (dev | staging | prod)
+        #[arg(long)]
+        env: Option<String>,
+
+        /// Optional substring filter on asset name or host
+        #[arg(long)]
+        filter: Option<String>,
+    },
+
+    /// Connect to a managed asset via Picket's native SSH proxy gateway (`2222`).
+    Ssh {
+        /// Target asset name
+        asset: String,
+
+        /// Target OS account username (e.g. ops, root)
+        #[arg(short = 'l', long, default_value = "ops")]
+        account: String,
+
+        /// Picket SSH proxy gateway port
+        #[arg(long, env = "PICKET_SSH_PORT", default_value_t = 2222)]
+        gateway_port: u16,
+
+        /// Print the ssh command without executing it
+        #[arg(long)]
+        print_only: bool,
+    },
+
+    /// Submit a JIT temporary privileged access request (optionally waiting for approval).
+    Request {
+        /// Target asset name
+        asset: String,
+
+        /// Target OS username
+        #[arg(short = 'l', long, default_value = "ops")]
+        account: String,
+
+        /// Cedar action (ssh:connect | sftp:read | sftp:write | ssh:port_forward)
+        #[arg(long, default_value = "ssh:connect")]
+        action: String,
+
+        /// Requested validity duration in minutes (5..1440)
+        #[arg(short = 'd', long, default_value_t = 60)]
+        duration: i32,
+
+        /// Justification / incident ticket ID
+        #[arg(short = 'r', long)]
+        reason: String,
+
+        /// Poll until an administrator approves or denies the request
+        #[arg(long)]
+        wait: bool,
+    },
+
+    /// List enrolled reverse-tunnel Edge Agents and their online status.
+    Agents,
+}
+
+/// Execute a parsed CLI command and return formatted output text (for clean CLI & test assertions).
+pub async fn execute(cli: PicketCli) -> Result<String, AppError> {
+    let config_path = cli.config.unwrap_or_else(CliSessionConfig::default_path);
+
+    match cli.command {
+        PicketCommand::Login {
+            server,
+            user,
+            password,
+            totp,
+        } => {
+            let pw = match password {
+                Some(p) => p,
+                None => prompt_line(&format!("Password for {user}: "))?,
+            };
+            let client = PicketCliClient::new(&server, None)?;
+            let (resp, cookie) = client.login(&user, &pw, totp).await?;
+            let saved = CliSessionConfig {
+                server_url: server.trim().trim_end_matches('/').to_owned(),
+                username: user.clone(),
+                session_cookie: cookie,
+            };
+            saved.save(&config_path)?;
+            let role = resp
+                .user
+                .as_ref()
+                .map(|u| u.role.as_str())
+                .unwrap_or("member");
+            Ok(format!(
+                "Logged in as '{}' (role: {}, mfa_required: {}) -> saved session to {}",
+                user,
+                role,
+                resp.mfa_required,
+                config_path.display()
+            ))
+        }
+        PicketCommand::Whoami => {
+            let cfg = CliSessionConfig::load(&config_path)?;
+            let client = PicketCliClient::from_session(&cfg)?;
+            let me = client.me().await?;
+            if let Some(u) = me.user {
+                Ok(format!(
+                    "User: {}\nRole: {}\nGroups: {}\nServer: {}",
+                    u.username,
+                    u.role.as_str(),
+                    u.groups.join(", "),
+                    cfg.server_url
+                ))
+            } else {
+                Err(AppError::Unauthorized(
+                    "CLI session expired; please run `picket login`".into(),
+                ))
+            }
+        }
+        PicketCommand::Ls { env, filter } => {
+            let cfg = CliSessionConfig::load(&config_path)?;
+            let client = PicketCliClient::from_session(&cfg)?;
+            let assets = client.list_assets().await?;
+            let env_lc = env.as_deref().map(str::to_lowercase);
+            let filter_lc = filter.as_deref().map(str::to_lowercase);
+
+            let mut out = format!(
+                "{:<24} {:<8} {:<8} {:<16} {:<22} {}\n",
+                "NAME", "ENV", "AUTH", "ROUTING", "ENDPOINT", "ACCOUNTS"
+            );
+            for a in assets {
+                if let Some(ref e) = env_lc
+                    && a.env.as_str() != e
+                {
+                    continue;
+                }
+                if let Some(ref f) = filter_lc
+                    && !a.name.to_lowercase().contains(f)
+                    && !a.host.to_lowercase().contains(f)
+                {
+                    continue;
+                }
+                let routing = match a.agent_id {
+                    Some(aid) => format!("tunnel:{}", &aid.to_string()[..8]),
+                    None => "direct".to_owned(),
+                };
+                let accounts = a
+                    .accounts
+                    .iter()
+                    .map(|acc| acc.os_username.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                out.push_str(&format!(
+                    "{:<24} {:<8} {:<8} {:<16} {:<22} {}\n",
+                    a.name,
+                    a.env.as_str(),
+                    a.auth_mode.as_str(),
+                    routing,
+                    format!("{}:{}", a.host, a.port),
+                    accounts
+                ));
+            }
+            Ok(out)
+        }
+        PicketCommand::Ssh {
+            asset,
+            account,
+            gateway_port,
+            print_only,
+        } => {
+            let cfg = CliSessionConfig::load(&config_path)?;
+            let gw_host = extract_host(&cfg.server_url);
+            let compound_user = format!("{}#{}#{}", cfg.username, asset, account);
+            let cmd_display = format!("ssh -p {gateway_port} '{compound_user}@{gw_host}'");
+            if print_only {
+                return Ok(cmd_display);
+            }
+            let status = Command::new("ssh")
+                .arg("-p")
+                .arg(gateway_port.to_string())
+                .arg(format!("{compound_user}@{gw_host}"))
+                .status()
+                .map_err(|e| AppError::Internal(format!("failed to spawn local ssh: {e}")))?;
+            if !status.success() {
+                return Err(AppError::Protocol(format!(
+                    "ssh exited with status {status}"
+                )));
+            }
+            Ok(String::new())
+        }
+        PicketCommand::Request {
+            asset,
+            account,
+            action,
+            duration,
+            reason,
+            wait,
+        } => {
+            let cfg = CliSessionConfig::load(&config_path)?;
+            let client = PicketCliClient::from_session(&cfg)?;
+            let assets = client.list_assets().await?;
+            let target = assets
+                .into_iter()
+                .find(|a| a.name == asset)
+                .ok_or_else(|| AppError::NotFound(format!("asset '{asset}' not found")))?;
+
+            let created = client
+                .create_jit_request(&CreateAccessRequestPayload {
+                    asset_id: target.id,
+                    os_username: account,
+                    action,
+                    reason,
+                    duration_mins: duration,
+                })
+                .await?;
+
+            if !wait {
+                return Ok(format!(
+                    "JIT request submitted: id={} target={}@{} status={} duration={}m",
+                    created.id,
+                    created.os_username,
+                    created.asset_name,
+                    created.status.as_str(),
+                    created.duration_mins
+                ));
+            }
+
+            loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                let all = client.list_jit_requests().await?;
+                if let Some(curr) = all.into_iter().find(|r| r.id == created.id) {
+                    match curr.status {
+                        AccessRequestStatus::Pending => continue,
+                        AccessRequestStatus::Approved => {
+                            return Ok(format!(
+                                "JIT request APPROVED: id={} expires_at={:?}",
+                                curr.id, curr.expires_at
+                            ));
+                        }
+                        other => {
+                            return Err(AppError::Forbidden(format!(
+                                "JIT request ended with status '{}' ({})",
+                                other.as_str(),
+                                curr.decision_note
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+        PicketCommand::Agents => {
+            let cfg = CliSessionConfig::load(&config_path)?;
+            let client = PicketCliClient::from_session(&cfg)?;
+            let agents = client.list_agents().await?;
+            let mut out = format!(
+                "{:<24} {:<10} {:<10} {:<26} {}\n",
+                "NAME", "STATUS", "MODE", "ALLOWED CIDRS", "LAST HEARTBEAT"
+            );
+            for ag in agents {
+                let hb = ag
+                    .last_heartbeat_at
+                    .map(|t| t.format("%Y-%m-%d %H:%M:%S").to_string())
+                    .unwrap_or_else(|| "never".to_owned());
+                out.push_str(&format!(
+                    "{:<24} {:<10} {:<10} {:<26} {}\n",
+                    ag.name,
+                    ag.status.as_str(),
+                    ag.mode.as_str(),
+                    ag.allowed_cidrs.join(","),
+                    hb
+                ));
+            }
+            Ok(out)
+        }
+    }
+}
+
+fn prompt_line(prompt: &str) -> Result<String, AppError> {
+    print!("{prompt}");
+    let _ = io::stdout().flush();
+    let mut line = String::new();
+    io::stdin()
+        .read_line(&mut line)
+        .map_err(|e| AppError::Internal(format!("failed to read stdin: {e}")))?;
+    Ok(line.trim_end_matches(&['\r', '\n'][..]).to_owned())
+}
+
+fn extract_host(server_url: &str) -> String {
+    let rest = server_url
+        .trim()
+        .split_once("://")
+        .map(|(_, r)| r)
+        .unwrap_or(server_url);
+    let authority = rest.split('/').next().unwrap_or("127.0.0.1");
+    authority
+        .split(':')
+        .next()
+        .unwrap_or("127.0.0.1")
+        .to_owned()
+}

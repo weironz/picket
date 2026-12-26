@@ -17,6 +17,7 @@ members = [
     "apps/picket-web",
     "apps/picket-server",
     "apps/picket-agent",
+    "apps/picket-cli",
 ]
 
 [workspace.package]
@@ -48,6 +49,7 @@ picket-tunnel = { version = "0.1.0", path = "crates/picket-tunnel" }
 picket-jit = { version = "0.1.0", path = "crates/picket-jit" }
 picket-mcp = { version = "0.1.0", path = "crates/picket-mcp" }
 picket-gateway-ssh = { version = "0.1.0", path = "crates/picket-gateway-ssh" }
+picket-cli = { version = "0.1.0", path = "apps/picket-cli" }
 dashmap = "6.1"
 
 # Serialization, time & identifiers

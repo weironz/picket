@@ -4213,6 +4213,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "picket-cli"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "clap",
+ "picket-api-types",
+ "picket-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "picket-core"
 version = "0.1.0"
 dependencies = [
@@ -4374,6 +4389,7 @@ dependencies = [
  "picket-api-types",
  "picket-audit",
  "picket-ca",
+ "picket-cli",
  "picket-core",
  "picket-db",
  "picket-gateway-ssh",

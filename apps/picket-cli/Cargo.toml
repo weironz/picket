@@ -1,0 +1,25 @@
+[package]
+name = "picket-cli"
+description = "Zero-Trust operations CLI client (`picket`) for Picket PAM"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "picket"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+clap.workspace = true
+picket-api-types.workspace = true
+picket-core.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+uuid.workspace = true
