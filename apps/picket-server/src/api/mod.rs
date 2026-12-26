@@ -1,0 +1,94 @@
+pub mod assets;
+pub mod audit;
+pub mod auth;
+pub mod command_rules;
+pub mod policies;
+pub mod sftp;
+pub mod tickets;
+pub mod users;
+
+use axum::Router;
+use axum::routing::{delete, get, post, put};
+
+use crate::state::AppState;
+use crate::ws;
+
+/// Mount all `/api/v1/*` Control Plane, SFTP, Audit, and WebSocket routes.
+pub fn router() -> Router<AppState> {
+    Router::new()
+        // Auth, MFA, OIDC & System CA
+        .route("/auth/login", post(auth::login))
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/me", get(auth::me))
+        .route("/auth/totp/setup", post(auth::totp_setup))
+        .route("/auth/totp/verify", post(auth::totp_verify))
+        .route("/auth/oidc/login", get(auth::oidc_login))
+        .route("/auth/oidc/callback", get(auth::oidc_callback))
+        .route("/ca/ssh-user", get(auth::get_ssh_user_ca))
+        // Users & Groups
+        .route("/users", get(users::list_users).post(users::create_user))
+        .route("/users/{id}", delete(users::delete_user))
+        .route("/groups", get(users::list_groups).post(users::create_group))
+        .route("/groups/{id}/members", put(users::update_group_members))
+        // Assets & Vault-sealed Accounts
+        .route(
+            "/assets",
+            get(assets::list_assets).post(assets::create_asset),
+        )
+        .route("/assets/{id}", delete(assets::delete_asset))
+        .route("/assets/{id}/accounts", post(assets::create_asset_account))
+        .route(
+            "/assets/{id}/accounts/{account_id}",
+            delete(assets::delete_asset_account),
+        )
+        // Cedar Policies & Simulator
+        .route(
+            "/policies",
+            get(policies::list_policies).post(policies::create_policy),
+        )
+        .route(
+            "/policies/{id}",
+            put(policies::update_policy).delete(policies::delete_policy),
+        )
+        .route("/policies/simulate", post(policies::simulate))
+        // Command Risk Rules
+        .route(
+            "/command-rules",
+            get(command_rules::list_command_rules).post(command_rules::create_command_rule),
+        )
+        .route(
+            "/command-rules/{id}",
+            delete(command_rules::delete_command_rule),
+        )
+        // Sessions, One-Time Tickets & Audit
+        .route("/sessions/ticket", post(tickets::create_ticket))
+        .route("/sessions", get(audit::list_sessions))
+        .route("/sessions/{id}", get(audit::get_session))
+        .route("/sessions/{id}/terminate", post(audit::terminate_session))
+        .route("/audit/commands", get(audit::search_commands))
+        .route("/audit/events", get(audit::list_audit_events))
+        .route(
+            "/audit/recordings/{session_id}/stream",
+            get(audit::stream_recording),
+        )
+        // Zero-disk Streaming Web SFTP
+        .route("/sftp/{asset_id}/{account_id}/ls", get(sftp::list_dir))
+        .route(
+            "/sftp/{asset_id}/{account_id}/download",
+            get(sftp::download_file),
+        )
+        .route(
+            "/sftp/{asset_id}/{account_id}/upload",
+            post(sftp::upload_file),
+        )
+        .route(
+            "/sftp/{asset_id}/{account_id}/rm",
+            delete(sftp::remove_path),
+        )
+        // Binary WebSocket Terminal & Admin Live Watch
+        .route("/ws/ssh", get(ws::ssh_ws::ws_ssh_handler))
+        .route(
+            "/ws/watch/{session_id}",
+            get(ws::live_watch_ws::ws_live_watch_handler),
+        )
+}

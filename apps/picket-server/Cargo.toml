@@ -11,10 +11,31 @@ workspace = true
 
 [dependencies]
 axum.workspace = true
+bytes.workspace = true
 chrono.workspace = true
 clap.workspace = true
+futures-util.workspace = true
 picket-api-types.workspace = true
+picket-audit.workspace = true
+picket-ca.workspace = true
 picket-core.workspace = true
+picket-db.workspace = true
+picket-gateway-ssh.workspace = true
+picket-iam.workspace = true
+picket-policy.workspace = true
+picket-vault.workspace = true
+russh.workspace = true
+russh-sftp.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
+tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "multipart", "rustls-tls"] }
+tokio-tungstenite = "0.29"

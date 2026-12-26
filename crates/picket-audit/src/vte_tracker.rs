@@ -233,15 +233,15 @@ impl TerminalCommandTracker {
 /// Strip common interactive shell prompts (e.g., `ops@host:~$ cmd`, `[root@web /]# cmd`, `$ cmd`)
 /// while preserving commands that themselves contain `$` or `#` arguments.
 fn strip_shell_prompt(line: &str) -> String {
-    let trimmed = line.trim();
-    if trimmed.is_empty() {
+    let leading_trimmed = line.trim_start();
+    if leading_trimmed.trim().is_empty() {
         return String::new();
     }
 
-    // Standard prompt delimiters: `$ `, `# `, `> `, `% `
+    // Standard prompt delimiters: `$ `, `# `, `% `, `> ` (preserve trailing space so empty prompt matches!)
     for delim in ["$ ", "# ", "% ", "> "] {
-        if let Some(pos) = trimmed.find(delim) {
-            let prefix = &trimmed[..pos];
+        if let Some(pos) = leading_trimmed.find(delim) {
+            let prefix = &leading_trimmed[..pos];
             // Heuristic: prompt prefix typically has no spaces or contains `@` / `:` / `]` / `~`
             let looks_like_prompt = prefix.is_empty()
                 || prefix.contains('@')
@@ -250,8 +250,26 @@ fn strip_shell_prompt(line: &str) -> String {
                 || prefix.ends_with('~')
                 || !prefix.contains(' ');
             if looks_like_prompt {
-                return trimmed[pos + delim.len()..].trim().to_string();
+                return leading_trimmed[pos + delim.len()..].trim().to_string();
             }
+        }
+    }
+
+    // Bare prompt without trailing space (e.g. `host:~$` or `[root@web /]#`)
+    let trimmed = leading_trimmed.trim_end();
+    if let Some(prefix) = trimmed
+        .strip_suffix('$')
+        .or_else(|| trimmed.strip_suffix('#'))
+        .or_else(|| trimmed.strip_suffix('%'))
+    {
+        let looks_like_prompt = prefix.is_empty()
+            || prefix.contains('@')
+            || prefix.contains(':')
+            || prefix.ends_with(']')
+            || prefix.ends_with('~')
+            || !prefix.contains(' ');
+        if looks_like_prompt {
+            return String::new();
         }
     }
 
@@ -301,5 +319,15 @@ mod tests {
             .feed_stdin_and_peek_submit(b"whoami\r")
             .expect("should submit whoami");
         assert_eq!(cmd, "whoami");
+    }
+
+    #[test]
+    fn handles_single_frame_pasted_command_after_shell_prompt() {
+        let mut tracker = TerminalCommandTracker::new();
+        tracker.feed_stdout(b"e496cf9bd9d5:~$ ");
+        let cmd = tracker
+            .feed_stdin_and_peek_submit(b"echo PICKET_WS_OK && whoami\r")
+            .expect("pasted command must resolve");
+        assert_eq!(cmd, "echo PICKET_WS_OK && whoami");
     }
 }

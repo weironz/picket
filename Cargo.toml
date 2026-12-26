@@ -56,7 +56,10 @@ thiserror = "2.0"
 # Async runtime, HTTP & CLI
 async-trait = "0.1"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "io-util", "signal", "sync", "time"] }
-axum = { version = "0.8", features = ["json", "ws", "macros"] }
+axum = { version = "0.8", features = ["json", "ws", "macros", "multipart"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "limit"] }
+tokio-util = { version = "0.7", features = ["io"] }
+futures-util = "0.3"
 clap = { version = "4.6", features = ["derive", "env"] }
 
 # Security & secret hygiene
@@ -72,6 +75,7 @@ hex = "0.4"
 base64 = "0.22"
 rcgen = "0.14"
 russh = "0.67"
+russh-sftp = "2.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 # PostgreSQL storage, policy & audit engines
