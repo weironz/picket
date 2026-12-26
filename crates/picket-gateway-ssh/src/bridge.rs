@@ -145,6 +145,106 @@ pub async fn run_interactive_pty_bridge(
                                     let _ = upstream.close().await;
                                     break;
                                 }
+                                RiskDisposition::Review => {
+                                    let rule_name = eval.matched_rule.unwrap_or_else(|| "review_policy".into());
+                                    let approval_id = picket_core::new_id_v7();
+                                    let expires_at = chrono::Utc::now() + chrono::Duration::seconds(120);
+                                    let mut bus_rx = ctx.registry.subscribe_control_events();
+                                    let insert_res = sqlx::query(
+                                        "INSERT INTO command_approvals \
+                                         (id, session_id, user_id, asset_id, rule_name, command_text, status, expires_at) \
+                                         VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7)",
+                                    )
+                                    .bind(approval_id)
+                                    .bind(session_id)
+                                    .bind(user_id)
+                                    .bind(ctx.meta.asset_id)
+                                    .bind(&rule_name)
+                                    .bind(&cmd)
+                                    .bind(expires_at)
+                                    .execute(ctx.repo.pool())
+                                    .await;
+
+                                    if insert_res.is_err() {
+                                        let _ = upstream.data(&[0x03][..]).await;
+                                        tracker.reset_after_block();
+                                        continue;
+                                    }
+
+                                    let wait_banner = format!(
+                                        "\r\n\x1b[1;33m[PICKET REVIEW] 高危命令命中规则 '{rule_name}'，已挂起等待管理员审批 (approval_id={approval_id})...\x1b[0m\r\n"
+                                    );
+                                    let _ = recorder.record_output(wait_banner.as_bytes());
+                                    let _ = registered.live_output_tx.send(Bytes::from(wait_banner.clone()));
+                                    let _ = client_out_tx
+                                        .send(BridgeClientOutput::Data(Bytes::from(wait_banner)))
+                                        .await;
+
+                                    let decision = tokio::time::timeout(
+                                        std::time::Duration::from_secs(120),
+                                        async {
+                                            loop {
+                                                match bus_rx.recv().await {
+                                                    Ok(picket_core::ControlEvent::CommandApprovalDecided {
+                                                        approval_id: ev_id,
+                                                        approved,
+                                                        decided_by,
+                                                        note,
+                                                    }) if ev_id == approval_id => {
+                                                        break Some((approved, decided_by, note));
+                                                    }
+                                                    Ok(_) => continue,
+                                                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                                                    Err(_) => break None,
+                                                }
+                                            }
+                                        },
+                                    )
+                                    .await;
+
+                                    match decision {
+                                        Ok(Some((true, decided_by, _note))) => {
+                                            let ok_banner = format!(
+                                                "\r\n\x1b[1;32m[PICKET REVIEW] 管理员 {decided_by} 已审批放行，继续执行命令。\x1b[0m\r\n"
+                                            );
+                                            let _ = recorder.record_output(ok_banner.as_bytes());
+                                            let _ = registered.live_output_tx.send(Bytes::from(ok_banner.clone()));
+                                            let _ = client_out_tx
+                                                .send(BridgeClientOutput::Data(Bytes::from(ok_banner)))
+                                                .await;
+                                        }
+                                        Ok(Some((false, decided_by, note))) => {
+                                            let deny_banner = format!(
+                                                "\r\n\x1b[1;31m[PICKET REVIEW] 管理员 {decided_by} 已拒绝该命令 ({note})，命令已取消。\x1b[0m\r\n"
+                                            );
+                                            let _ = recorder.record_output(deny_banner.as_bytes());
+                                            let _ = registered.live_output_tx.send(Bytes::from(deny_banner.clone()));
+                                            let _ = client_out_tx
+                                                .send(BridgeClientOutput::Data(Bytes::from(deny_banner)))
+                                                .await;
+                                            let _ = upstream.data(&[0x03][..]).await;
+                                            tracker.reset_after_block();
+                                            continue;
+                                        }
+                                        _ => {
+                                            let _ = sqlx::query(
+                                                "UPDATE command_approvals SET status = 'expired' \
+                                                 WHERE id = $1 AND status = 'pending'",
+                                            )
+                                            .bind(approval_id)
+                                            .execute(ctx.repo.pool())
+                                            .await;
+                                            let exp_banner = "\r\n\x1b[1;31m[PICKET REVIEW] 命令复核审批超时，已自动取消。\x1b[0m\r\n";
+                                            let _ = recorder.record_output(exp_banner.as_bytes());
+                                            let _ = client_out_tx
+                                                .send(BridgeClientOutput::Data(Bytes::from(exp_banner)))
+                                                .await;
+                                            let _ = upstream.data(&[0x03][..]).await;
+                                            tracker.reset_after_block();
+                                            continue;
+                                        }
+                                    }
+                                }
                                 RiskDisposition::AuditHigh => {
                                     let _ = ctx.repo.insert_audit_event(NewAuditEvent {
                                         actor_id: Some(user_id),

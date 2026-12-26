@@ -433,7 +433,10 @@ pub fn AssetsPage() -> Element {
                                                                                     match api_client::rotate_account_secret(
                                                                                         aid,
                                                                                         acc_id,
-                                                                                        &RotateAccountSecretRequest { new_secret: None },
+                                                                                        &RotateAccountSecretRequest {
+                                                                                            new_secret: None,
+                                                                                            apply_to_target: false,
+                                                                                        },
                                                                                     )
                                                                                     .await
                                                                                     {

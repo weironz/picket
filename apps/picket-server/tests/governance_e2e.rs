@@ -277,6 +277,7 @@ async fn asset_groups_cedar_bulk_import_rotation_and_sso_e2e() {
         ))
         .json(&RotateAccountSecretRequest {
             new_secret: Some("RotatedPass#2026!".into()),
+            apply_to_target: false,
         })
         .send()
         .await
@@ -312,7 +313,10 @@ async fn asset_groups_cedar_bulk_import_rotation_and_sso_e2e() {
             "{base}/api/v1/assets/{}/accounts/{}/rotate",
             asset_b.id, acc.id
         ))
-        .json(&RotateAccountSecretRequest { new_secret: None })
+        .json(&RotateAccountSecretRequest {
+            new_secret: None,
+            apply_to_target: false,
+        })
         .send()
         .await
         .expect("rotate auto")

@@ -60,7 +60,7 @@ flowchart TD
 - **零 Redis 多节点高可用总线**：
   - 新增 `apps/picket-server/src/cluster_bus.rs` 基于 PostgreSQL `LISTEN/NOTIFY`（`picket_cluster_events`）跨节点实时同步会话强踢、Cedar 策略热刷新与命令审批决议。
 - **验收**：
-  - [ ] 集成测试 `apps/picket-server/tests/enterprise_ops_e2e.rs` 验证真实目标改密、高危命令挂起放行/拒绝与 `LISTEN/NOTIFY` 跨实例广播。
+  - [x] 集成测试 `apps/picket-server/tests/enterprise_ops_e2e.rs` 验证真实目标改密、高危命令挂起放行/拒绝与 `LISTEN/NOTIFY` 跨实例广播。
 
 ### Step 34：内网 Web 应用零信任代理（Teleport App Access）与 K8s 细粒度动词审计
 - **内网 Web 应用零信任反代**：

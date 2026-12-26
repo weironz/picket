@@ -41,6 +41,9 @@ pub struct BulkImportAssetsResponse {
 pub struct RotateAccountSecretRequest {
     /// Optional explicit new secret; if omitted, Picket generates a 24-char cryptographically random password.
     pub new_secret: Option<String>,
+    /// When true, Picket connects to the target host/DB and applies the password change atomically before committing Vault.
+    #[serde(default)]
+    pub apply_to_target: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +51,8 @@ pub struct RotateAccountSecretResponse {
     pub account_id: Uuid,
     pub rotation_mode: String,
     pub secret_length: usize,
+    #[serde(default)]
+    pub applied_to_target: bool,
     pub rotated_at: DateTime<Utc>,
 }
 
@@ -162,4 +167,107 @@ pub struct DirectorySyncResponse {
     pub created: usize,
     pub updated: usize,
     pub disabled: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RotationScheduleDto {
+    pub id: Uuid,
+    pub asset_id: Uuid,
+    pub asset_account_id: Uuid,
+    pub interval_hours: i32,
+    pub apply_to_target: bool,
+    pub is_enabled: bool,
+    pub last_run_at: Option<DateTime<Utc>>,
+    pub next_run_at: DateTime<Utc>,
+    pub last_status: String,
+    pub last_error: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateRotationScheduleRequest {
+    pub asset_id: Uuid,
+    pub asset_account_id: Uuid,
+    #[serde(default = "default_rotation_interval_hours")]
+    pub interval_hours: i32,
+    #[serde(default = "default_true")]
+    pub apply_to_target: bool,
+}
+
+const fn default_rotation_interval_hours() -> i32 {
+    168
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandApprovalDto {
+    pub id: Uuid,
+    pub session_id: Uuid,
+    pub user_id: Uuid,
+    pub asset_id: Uuid,
+    pub rule_name: String,
+    pub command_text: String,
+    pub status: String,
+    pub decided_by: Option<Uuid>,
+    pub decision_note: String,
+    pub created_at: DateTime<Utc>,
+    pub decided_at: Option<DateTime<Utc>>,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebAppDto {
+    pub id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub upstream_url: String,
+    pub agent_id: Option<Uuid>,
+    pub env: String,
+    pub description: String,
+    pub proxy_path: String,
+    pub is_enabled: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateWebAppRequest {
+    pub name: String,
+    pub slug: String,
+    pub upstream_url: String,
+    pub agent_id: Option<Uuid>,
+    #[serde(default = "default_dev_env")]
+    pub env: String,
+    #[serde(default)]
+    pub description: String,
+    /// Optional Vault-encrypted static HTTP headers injected into upstream requests (e.g. `Authorization`).
+    #[serde(default)]
+    pub inject_headers: std::collections::BTreeMap<String, String>,
+}
+
+fn default_dev_env() -> String {
+    "dev".to_owned()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct K8sAuditEventDto {
+    pub id: Uuid,
+    pub session_id: Uuid,
+    pub user_id: Uuid,
+    pub asset_id: Uuid,
+    pub namespace: String,
+    pub resource_kind: String,
+    pub resource_name: String,
+    pub verb: String,
+    pub request_path: String,
+    pub status_code: i32,
+    pub client_ip: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct K8sClientCertResponse {
+    pub cert_pem: String,
+    pub key_pem: String,
+    pub ca_cert_pem: String,
+    pub expires_at: DateTime<Utc>,
+    pub kubeconfig_yaml: String,
 }

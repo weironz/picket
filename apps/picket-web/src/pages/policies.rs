@@ -436,6 +436,7 @@ pub fn RiskRulesPage() -> Element {
                             label { class: "pk-label", "触发动作" }
                             select { class: "pk-select", value: "{action}", onchange: move |e| action.set(e.value()),
                                 option { value: "block", "实时拦截并终端告警 (block)" }
+                                option { value: "review", "挂起等待管理员审批放行 (review)" }
                                 option { value: "terminate_session", "立即切断会话 (terminate_session)" }
                                 option { value: "audit_high", "放行但标记高危审计 (audit_high)" }
                             }
@@ -455,6 +456,7 @@ pub fn RiskRulesPage() -> Element {
                                 action: match action.read().as_str() {
                                     "terminate_session" => CommandRiskAction::TerminateSession,
                                     "audit_high" => CommandRiskAction::AuditHigh,
+                                    "review" => CommandRiskAction::Review,
                                     _ => CommandRiskAction::Block,
                                 },
                                 is_enabled: true,
@@ -493,6 +495,7 @@ pub fn RiskRulesPage() -> Element {
                                     let (badge, action_text) = match rule.action {
                                         CommandRiskAction::TerminateSession => ("pk-badge pk-badge-red", "强制断连"),
                                         CommandRiskAction::Block => ("pk-badge pk-badge-red", "实时拦截"),
+                                        CommandRiskAction::Review => ("pk-badge pk-badge-amber", "挂起复核"),
                                         CommandRiskAction::AuditHigh => ("pk-badge pk-badge-amber", "高危标记"),
                                     };
                                     rsx! {

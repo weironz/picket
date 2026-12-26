@@ -164,6 +164,7 @@ fn rule_row_to_dto(row: CommandRuleRow) -> CommandRuleDto {
         action: match row.action.as_str() {
             "terminate_session" => CommandRiskAction::TerminateSession,
             "audit_high" => CommandRiskAction::AuditHigh,
+            "review" => CommandRiskAction::Review,
             _ => CommandRiskAction::Block,
         },
         is_enabled: row.is_enabled,

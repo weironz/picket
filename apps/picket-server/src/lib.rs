@@ -3,6 +3,7 @@
 pub mod api;
 pub mod error;
 pub mod extractors;
+pub mod rotation;
 pub mod state;
 pub mod tls;
 pub mod web_assets;

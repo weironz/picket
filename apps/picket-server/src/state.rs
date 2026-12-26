@@ -149,7 +149,7 @@ impl AppState {
 
         let cookie_secure = config.public_url.starts_with("https://");
 
-        Ok(Self {
+        let state = Self {
             role: config.role,
             node_id: config.node_id.clone(),
             public_url: config.public_url.clone(),
@@ -175,7 +175,22 @@ impl AppState {
             mcp,
             k8s_proxy,
             upstream,
-        })
+        };
+
+        // Background worker: run due remote credential rotation schedules every 60s.
+        let rot_state = state.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(Duration::from_secs(60));
+            ticker.tick().await;
+            loop {
+                ticker.tick().await;
+                if let Err(err) = crate::rotation::run_due_rotation_schedules(&rot_state).await {
+                    warn!(error = %err, "scheduled credential rotation sweep failed");
+                }
+            }
+        });
+
+        Ok(state)
     }
 
     #[must_use]

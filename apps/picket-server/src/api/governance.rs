@@ -430,14 +430,30 @@ pub async fn rotate_account_secret(
         )));
     }
 
-    let provided = body
-        .and_then(|b| b.0.new_secret)
-        .filter(|s| !s.trim().is_empty());
+    let asset = state
+        .repo
+        .find_asset_by_id(asset_id)
+        .await?
+        .ok_or_else(|| ApiError(AppError::NotFound("asset not found".into())))?;
+
+    let req_inner = body.map(|b| b.0).unwrap_or_default();
+    let apply_to_target = req_inner.apply_to_target;
+    let provided = req_inner.new_secret.filter(|s| !s.trim().is_empty());
     let (rotation_mode, secret_str) = match provided {
         Some(s) => ("manual".to_owned(), s),
-        None => ("auto_generated".to_owned(), generate_strong_password(24)),
+        None => (
+            "auto_generated".to_owned(),
+            crate::rotation::generate_rotation_password(24),
+        ),
     };
     let secret_length = secret_str.len();
+
+    // Atomic remote-first guarantee: apply to target OS/DB BEFORE overwriting Vault ciphertext.
+    if apply_to_target {
+        crate::rotation::apply_password_rotation_to_target(&state, &asset, &account, &secret_str)
+            .await?;
+    }
+
     let plain = PlainSecret::new(secret_str);
     let sealed = state
         .vault
@@ -465,7 +481,7 @@ pub async fn rotate_account_secret(
     .bind(admin.id)
     .bind(&rotation_mode)
     .bind(format!(
-        "Rotated Vault envelope secret ({secret_length} bytes)"
+        "Rotated secret ({secret_length} bytes, apply_to_target={apply_to_target})"
     ))
     .bind(rotated_at)
     .execute(&state.pool)
@@ -484,6 +500,7 @@ pub async fn rotate_account_secret(
                 "asset_id": asset_id,
                 "os_username": account.os_username,
                 "rotation_mode": rotation_mode,
+                "apply_to_target": apply_to_target,
             }),
         })
         .await;
@@ -492,17 +509,9 @@ pub async fn rotate_account_secret(
         account_id: account.id,
         rotation_mode,
         secret_length,
+        applied_to_target: apply_to_target,
         rotated_at,
     }))
-}
-
-fn generate_strong_password(len: usize) -> String {
-    const CHARSET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*-_=+";
-    let mut raw = vec![0u8; len];
-    rand::fill(raw.as_mut_slice());
-    raw.into_iter()
-        .map(|b| CHARSET[(b as usize) % CHARSET.len()] as char)
-        .collect()
 }
 
 // ============================================================================

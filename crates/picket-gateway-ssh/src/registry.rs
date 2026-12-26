@@ -45,6 +45,7 @@ impl Drop for RegisteredSession {
 #[derive(Clone)]
 pub struct ActiveSessionRegistry {
     entries: Arc<DashMap<Uuid, ActiveSessionEntry>>,
+    bus: Arc<dyn ControlEventBus>,
 }
 
 impl ActiveSessionRegistry {
@@ -53,6 +54,7 @@ impl ActiveSessionRegistry {
         let entries: Arc<DashMap<Uuid, ActiveSessionEntry>> = Arc::new(DashMap::new());
         let registry = Self {
             entries: entries.clone(),
+            bus: bus.clone(),
         };
 
         let mut rx = bus.subscribe();
@@ -68,6 +70,12 @@ impl ActiveSessionRegistry {
         });
 
         registry
+    }
+
+    /// Subscribe to cluster-wide `ControlEvent` notifications (e.g. `CommandApprovalDecided`).
+    #[must_use]
+    pub fn subscribe_control_events(&self) -> broadcast::Receiver<ControlEvent> {
+        self.bus.subscribe()
     }
 
     /// Register a newly established interactive session.

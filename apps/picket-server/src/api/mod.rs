@@ -4,6 +4,7 @@ pub mod audit;
 pub mod auth;
 pub mod command_rules;
 pub mod db_query;
+pub mod enterprise;
 pub mod governance;
 pub mod jit;
 pub mod k8s;
@@ -79,6 +80,27 @@ pub fn router() -> Router<AppState> {
             get(jit::list_webhooks).post(jit::create_webhook),
         )
         .route("/webhooks/{id}", delete(jit::delete_webhook))
+        // Live High-Risk Command Suspend-and-Approve & Scheduled Remote Credential Rotation
+        .route(
+            "/command-approvals",
+            get(enterprise::list_command_approvals),
+        )
+        .route(
+            "/command-approvals/{id}/approve",
+            post(enterprise::approve_command),
+        )
+        .route(
+            "/command-approvals/{id}/deny",
+            post(enterprise::deny_command),
+        )
+        .route(
+            "/rotation-schedules",
+            get(enterprise::list_rotation_schedules).post(enterprise::upsert_rotation_schedule),
+        )
+        .route(
+            "/rotation-schedules/{id}",
+            delete(enterprise::delete_rotation_schedule),
+        )
         // PAM for AI: Controlled MCP Gateway & Human-in-the-Loop Write Approvals
         .route("/mcp", post(mcp::mcp_rpc))
         .route("/mcp/tokens", get(mcp::list_tokens).post(mcp::create_token))

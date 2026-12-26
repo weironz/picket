@@ -11,8 +11,9 @@ use tracing::{info, warn};
 pub enum RiskDisposition {
     Allow = 0,
     AuditHigh = 1,
-    Block = 2,
-    TerminateSession = 3,
+    Review = 2,
+    Block = 3,
+    TerminateSession = 4,
 }
 
 impl RiskDisposition {
@@ -21,6 +22,7 @@ impl RiskDisposition {
         match self {
             Self::Allow => "allow",
             Self::AuditHigh => "audit_high",
+            Self::Review => "review",
             Self::Block => "block",
             Self::TerminateSession => "terminate_session",
         }
@@ -30,6 +32,7 @@ impl RiskDisposition {
     pub fn from_db_str(s: &str) -> Self {
         match s {
             "audit_high" => Self::AuditHigh,
+            "review" => Self::Review,
             "block" => Self::Block,
             "terminate_session" => Self::TerminateSession,
             _ => Self::Allow,

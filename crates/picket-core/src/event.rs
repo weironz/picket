@@ -9,9 +9,20 @@ use crate::AppError;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum ControlEvent {
-    KillSession { session_id: Uuid, reason: String },
-    ReloadPolicies { version: i64 },
+    KillSession {
+        session_id: Uuid,
+        reason: String,
+    },
+    ReloadPolicies {
+        version: i64,
+    },
     ReloadCommandRules,
+    CommandApprovalDecided {
+        approval_id: Uuid,
+        approved: bool,
+        decided_by: String,
+        note: String,
+    },
 }
 
 /// Abstract cluster control event bus (default production impl: PostgreSQL `LISTEN / NOTIFY`).

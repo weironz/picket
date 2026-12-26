@@ -86,6 +86,7 @@ impl CommandPatternType {
 #[serde(rename_all = "snake_case")]
 pub enum CommandRiskAction {
     AuditHigh,
+    Review,
     Block,
     TerminateSession,
 }
@@ -95,6 +96,7 @@ impl CommandRiskAction {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::AuditHigh => "audit_high",
+            Self::Review => "review",
             Self::Block => "block",
             Self::TerminateSession => "terminate_session",
         }
