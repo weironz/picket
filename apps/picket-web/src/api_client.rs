@@ -630,3 +630,82 @@ pub async fn login_passkey_browser(username: &str) -> Result<LoginResponse, ApiC
         })
     }
 }
+
+// === Phase 5: Zero-Trust Web Apps, Live Command Approvals, Rotation Schedules, K8s Audit & RDP Replay ===
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RdpRecordedFrameDto {
+    pub offset_ms: u64,
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+    pub png_base64: String,
+}
+
+pub async fn list_web_apps() -> Result<Vec<WebAppDto>, ApiClientError> {
+    request_json("GET", "/api/v1/web-apps", None).await
+}
+
+pub async fn create_web_app(req: &CreateWebAppRequest) -> Result<WebAppDto, ApiClientError> {
+    request_json("POST", "/api/v1/web-apps", to_val(req)).await
+}
+
+pub async fn delete_web_app(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/web-apps/{id}"), None).await
+}
+
+pub async fn list_command_approvals() -> Result<Vec<CommandApprovalDto>, ApiClientError> {
+    request_json("GET", "/api/v1/command-approvals", None).await
+}
+
+pub async fn approve_command(id: Uuid, note: &str) -> Result<CommandApprovalDto, ApiClientError> {
+    request_json(
+        "POST",
+        &format!("/api/v1/command-approvals/{id}/approve"),
+        to_val(&DecideAccessRequestPayload {
+            note: note.to_string(),
+        }),
+    )
+    .await
+}
+
+pub async fn deny_command(id: Uuid, note: &str) -> Result<CommandApprovalDto, ApiClientError> {
+    request_json(
+        "POST",
+        &format!("/api/v1/command-approvals/{id}/deny"),
+        to_val(&DecideAccessRequestPayload {
+            note: note.to_string(),
+        }),
+    )
+    .await
+}
+
+pub async fn list_rotation_schedules() -> Result<Vec<RotationScheduleDto>, ApiClientError> {
+    request_json("GET", "/api/v1/rotation-schedules", None).await
+}
+
+pub async fn upsert_rotation_schedule(
+    req: &CreateRotationScheduleRequest,
+) -> Result<RotationScheduleDto, ApiClientError> {
+    request_json("POST", "/api/v1/rotation-schedules", to_val(req)).await
+}
+
+pub async fn delete_rotation_schedule(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/rotation-schedules/{id}"), None).await
+}
+
+pub async fn list_k8s_audit_events() -> Result<Vec<K8sAuditEventDto>, ApiClientError> {
+    request_json("GET", "/api/v1/audit/k8s?limit=200", None).await
+}
+
+pub async fn fetch_rdp_recording_frames(
+    session_id: Uuid,
+) -> Result<Vec<RdpRecordedFrameDto>, ApiClientError> {
+    request_json(
+        "GET",
+        &format!("/api/v1/audit/recordings/{session_id}/rdp-frames"),
+        None,
+    )
+    .await
+}

@@ -82,4 +82,4 @@ flowchart TD
 - Web 控制台整合：登录页动态 SSO 按钮、`/sql` 支持 PG/MySQL 双引擎、`/k8s/:asset_id` Pod 交互终端、`/approvals` 新增命令挂起复核 Tab、`/assets` 新增定时改密计划、`/apps` 内网 Web 应用零信任入口、`/rdp/:asset_id/:account_id` 实时位图渲染与录像回放；
 - 运行 `cargo fmt --all`、`just check`、`just build-web` 与全量 `cargo test --workspace`，推送至 `origin/main`（**暂不升级版本号与发版**）。
 - **验收**：
-  - [ ] 全量单元测试、集成测试、`just check`、WASM 构建全部通过并推送 `main`。
+  - [x] 全量单元测试、集成测试、`just check`、WASM 构建全部通过并推送 `main`。

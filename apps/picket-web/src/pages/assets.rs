@@ -4,7 +4,8 @@ use dioxus::prelude::*;
 use picket_api_types::{
     AgentDto, AgentStatus, AssetAuthMode, AssetDto, AssetEnv, AssetGroupDto, AssetProtocol,
     BulkImportAssetsRequest, CreateAssetAccountRequest, CreateAssetGroupRequest,
-    CreateAssetRequest, RotateAccountSecretRequest, SecretType, SshCaPublicKeyResponse,
+    CreateAssetRequest, CreateRotationScheduleRequest, RotateAccountSecretRequest,
+    RotationScheduleDto, SecretType, SshCaPublicKeyResponse,
 };
 use uuid::Uuid;
 
@@ -17,6 +18,8 @@ pub fn AssetsPage() -> Element {
     let mut assets = use_signal(Vec::<AssetDto>::new);
     let mut agents = use_signal(Vec::<AgentDto>::new);
     let mut asset_groups = use_signal(Vec::<AssetGroupDto>::new);
+    let mut schedules = use_signal(Vec::<RotationScheduleDto>::new);
+    let mut sched_interval_hours = use_signal(|| "168".to_string());
     let mut name = use_signal(String::new);
     let mut protocol = use_signal(|| "ssh".to_string());
     let mut host = use_signal(|| "127.0.0.1".to_string());
@@ -48,6 +51,9 @@ pub fn AssetsPage() -> Element {
             }
             if let Ok(groups) = api_client::list_asset_groups().await {
                 asset_groups.set(groups);
+            }
+            if let Ok(rot) = api_client::list_rotation_schedules().await {
+                schedules.set(rot);
             }
         });
     };
@@ -424,31 +430,89 @@ pub fn AssetsPage() -> Element {
                                                                 span { key: "{acc.id}", class: "pk-badge pk-badge-slate", style: "gap: 6px;",
                                                                     "{acc.os_username} ({acc.secret_type.as_str()})"
                                                                     if can_rotate {
-                                                                        span {
-                                                                            style: "cursor: pointer; color: #93c5fd; font-size: 11px;",
-                                                                            title: "自动生成 CSPRNG 密码并轮换 Vault 密文",
-                                                                            onclick: move |_| {
-                                                                                let uname = acc_user.clone();
-                                                                                spawn(async move {
-                                                                                    match api_client::rotate_account_secret(
-                                                                                        aid,
-                                                                                        acc_id,
-                                                                                        &RotateAccountSecretRequest {
-                                                                                            new_secret: None,
-                                                                                            apply_to_target: false,
-                                                                                        },
-                                                                                    )
-                                                                                    .await
-                                                                                    {
-                                                                                        Ok(res) => ctx.show_info(format!(
-                                                                                            "账号 {uname} Vault 凭据已轮换（{}，{} 位）",
-                                                                                            res.rotation_mode, res.secret_length
-                                                                                        )),
-                                                                                        Err(e) => ctx.show_error(e.message),
-                                                                                    }
-                                                                                });
-                                                                            },
-                                                                            "轮换"
+                                                                        {
+                                                                            let uname_vault = acc_user.clone();
+                                                                            let uname_target = acc_user.clone();
+                                                                            let uname_sched = acc_user.clone();
+                                                                            rsx! {
+                                                                                span {
+                                                                                    style: "cursor: pointer; color: #93c5fd; font-size: 11px;",
+                                                                                    title: "仅轮换 Vault 密文",
+                                                                                    onclick: move |_| {
+                                                                                        let uname = uname_vault.clone();
+                                                                                        spawn(async move {
+                                                                                            match api_client::rotate_account_secret(
+                                                                                                aid,
+                                                                                                acc_id,
+                                                                                                &RotateAccountSecretRequest {
+                                                                                                    new_secret: None,
+                                                                                                    apply_to_target: false,
+                                                                                                },
+                                                                                            )
+                                                                                            .await
+                                                                                            {
+                                                                                                Ok(res) => ctx.show_info(format!(
+                                                                                                    "账号 {uname} Vault 凭据已轮换（{}，{} 位）",
+                                                                                                    res.rotation_mode, res.secret_length
+                                                                                                )),
+                                                                                                Err(e) => ctx.show_error(e.message),
+                                                                                            }
+                                                                                        });
+                                                                                    },
+                                                                                    "轮换"
+                                                                                }
+                                                                                span {
+                                                                                    style: "cursor: pointer; color: #6ee7b7; font-size: 11px;",
+                                                                                    title: "真实登录目标机改密并原子同步 Vault（失败自动回滚）",
+                                                                                    onclick: move |_| {
+                                                                                        let uname = uname_target.clone();
+                                                                                        spawn(async move {
+                                                                                            match api_client::rotate_account_secret(
+                                                                                                aid,
+                                                                                                acc_id,
+                                                                                                &RotateAccountSecretRequest {
+                                                                                                    new_secret: None,
+                                                                                                    apply_to_target: true,
+                                                                                                },
+                                                                                            )
+                                                                                            .await
+                                                                                            {
+                                                                                                Ok(res) => ctx.show_info(format!(
+                                                                                                    "账号 {uname} 已完成目标机真改密（{}，{} 位）",
+                                                                                                    res.rotation_mode, res.secret_length
+                                                                                                )),
+                                                                                                Err(e) => ctx.show_error(e.message),
+                                                                                            }
+                                                                                        });
+                                                                                    },
+                                                                                    "真改密"
+                                                                                }
+                                                                                span {
+                                                                                    style: "cursor: pointer; color: #fcd34d; font-size: 11px;",
+                                                                                    title: "按下方周期加入自动改密计划",
+                                                                                    onclick: move |_| {
+                                                                                        let uname = uname_sched.clone();
+                                                                                        let hrs = sched_interval_hours.read().parse::<i32>().unwrap_or(168);
+                                                                                        spawn(async move {
+                                                                                            match api_client::upsert_rotation_schedule(&CreateRotationScheduleRequest {
+                                                                                                asset_id: aid,
+                                                                                                asset_account_id: acc_id,
+                                                                                                interval_hours: hrs,
+                                                                                                apply_to_target: true,
+                                                                                            })
+                                                                                            .await
+                                                                                            {
+                                                                                                Ok(_) => {
+                                                                                                    ctx.show_info(format!("已为 {uname} 启用每 {hrs} 小时定时目标机真改密计划"));
+                                                                                                    reload();
+                                                                                                }
+                                                                                                Err(e) => ctx.show_error(e.message),
+                                                                                            }
+                                                                                        });
+                                                                                    },
+                                                                                    "定时"
+                                                                                }
+                                                                            }
                                                                         }
                                                                     }
                                                                     span {
@@ -483,6 +547,88 @@ pub fn AssetsPage() -> Element {
                                                         });
                                                     },
                                                     "删除"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                div { class: "pk-card", style: "margin-top: 20px;",
+                    div { style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px; flex-wrap: wrap;",
+                        div {
+                            h3 { style: "margin: 0;", "定时自动改密计划 (Scheduled Target Rotation)" }
+                            p { style: "margin: 4px 0 0 0; font-size: 12px; color: var(--text-muted);",
+                                "支持后台定时通过直连或反向隧道真实修改 SSH / PostgreSQL / MySQL 目标账号密码并原子更新 Vault 密文。"
+                            }
+                        }
+                        div { style: "display: flex; align-items: center; gap: 8px;",
+                            span { style: "font-size: 12px; color: var(--text-muted);", "默认轮换周期（小时）：" }
+                            input {
+                                class: "pk-input pk-mono",
+                                style: "width: 90px;",
+                                value: "{sched_interval_hours}",
+                                oninput: move |e| sched_interval_hours.set(e.value()),
+                            }
+                        }
+                    }
+                    if schedules.read().is_empty() {
+                        p { style: "color: var(--text-muted); font-size: 13px;", "暂无定时改密计划。点击上方托管账号旁的“定时”即可加入后台自动改密调度。" }
+                    } else {
+                        table { class: "pk-table",
+                            thead {
+                                tr {
+                                    th { "账号 ID" }
+                                    th { "周期 (小时)" }
+                                    th { "目标真改密" }
+                                    th { "上次状态" }
+                                    th { "下次执行时间" }
+                                    th { "操作" }
+                                }
+                            }
+                            tbody {
+                                for s in schedules.read().iter() {
+                                    {
+                                        let sid = s.id;
+                                        let next_str = s.next_run_at.format("%Y-%m-%d %H:%M").to_string();
+                                        let st_cls = match s.last_status.as_str() {
+                                            "ok" => "pk-badge pk-badge-green",
+                                            "failed" => "pk-badge pk-badge-red",
+                                            _ => "pk-badge pk-badge-slate",
+                                        };
+                                        rsx! {
+                                            tr { key: "{sid}",
+                                                td { class: "pk-mono", style: "font-size: 11px;", "{s.asset_account_id}" }
+                                                td { class: "pk-mono", "{s.interval_hours}h" }
+                                                td {
+                                                    span {
+                                                        class: if s.apply_to_target { "pk-badge pk-badge-green" } else { "pk-badge pk-badge-slate" },
+                                                        if s.apply_to_target { "同步目标机" } else { "仅 Vault" }
+                                                    }
+                                                }
+                                                td {
+                                                    span { class: "{st_cls}", "{s.last_status}" }
+                                                    if let Some(ref err) = s.last_error {
+                                                        div { style: "font-size: 11px; color: #fca5a5;", "{err}" }
+                                                    }
+                                                }
+                                                td { class: "pk-mono", "{next_str}" }
+                                                td {
+                                                    button {
+                                                        class: "pk-btn pk-btn-danger pk-btn-sm",
+                                                        onclick: move |_| {
+                                                            spawn(async move {
+                                                                if api_client::delete_rotation_schedule(sid).await.is_ok() {
+                                                                    ctx.show_info("已删除定时改密计划");
+                                                                    reload();
+                                                                }
+                                                            });
+                                                        },
+                                                        "移除"
+                                                    }
                                                 }
                                             }
                                         }

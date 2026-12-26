@@ -230,7 +230,9 @@ async fn postgres_proxy_scram_auth_sql_guard_and_audit() {
         .expect_err("DROP TABLE must be blocked by Picket SQL Guard");
     let drop_msg = drop_err.to_string();
     assert!(
-        drop_msg.contains("42501") || drop_msg.contains("Picket SQL Guard"),
+        drop_msg.contains("42501")
+            || drop_msg.contains("Picket SQL AST Guard")
+            || drop_msg.contains("Picket SQL Guard"),
         "expected SQL Guard 42501 block, got: {drop_msg}"
     );
 
@@ -241,7 +243,9 @@ async fn postgres_proxy_scram_auth_sql_guard_and_audit() {
         .expect_err("DELETE without WHERE must be blocked");
     let del_msg = del_err.to_string();
     assert!(
-        del_msg.contains("42501") || del_msg.contains("Picket SQL Guard"),
+        del_msg.contains("42501")
+            || del_msg.contains("Picket SQL AST Guard")
+            || del_msg.contains("Picket SQL Guard"),
         "expected SQL Guard block for unqualified DELETE, got: {del_msg}"
     );
 

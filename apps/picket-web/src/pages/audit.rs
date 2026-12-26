@@ -1,8 +1,11 @@
+use dioxus::document;
 use dioxus::prelude::*;
-use picket_api_types::{AuditEventDto, SessionCommandDto, SessionDto, SessionStatus};
+use picket_api_types::{
+    AssetProtocol, AuditEventDto, K8sAuditEventDto, SessionCommandDto, SessionDto, SessionStatus,
+};
 use uuid::Uuid;
 
-use crate::api_client;
+use crate::api_client::{self, RdpRecordedFrameDto};
 use crate::components::cast_player::CastPlayer;
 use crate::components::xterm_canvas::XtermCanvas;
 use crate::router::Route;
@@ -149,6 +152,7 @@ pub fn AuditHistoryPage() -> Element {
     let mut sessions = use_signal(Vec::<SessionDto>::new);
     let mut commands = use_signal(Vec::<SessionCommandDto>::new);
     let mut events = use_signal(Vec::<AuditEventDto>::new);
+    let mut k8s_events = use_signal(Vec::<K8sAuditEventDto>::new);
     let mut search_q = use_signal(String::new);
 
     let load_commands = move |q: String| {
@@ -171,6 +175,9 @@ pub fn AuditHistoryPage() -> Element {
             if let Ok(ev) = api_client::list_audit_events().await {
                 events.set(ev);
             }
+            if let Ok(kev) = api_client::list_k8s_audit_events().await {
+                k8s_events.set(kev);
+            }
         });
     });
 
@@ -180,9 +187,9 @@ pub fn AuditHistoryPage() -> Element {
                 div { class: "pk-page-header",
                     div {
                         h1 { class: "pk-page-title", "历史审计、全文命令检索与录像回放" }
-                        p { class: "pk-page-desc", "基于 PostgreSQL GIN 全文索引秒级检索历史命令，并支持 SHA-256 完整性防篡改校验的无损录像回放。" }
+                        p { class: "pk-page-desc", "基于 PostgreSQL GIN 全文索引秒级检索历史命令，支持 K8s 细粒度动词审计及 SHA-256 完整性校验的终端/RDP 图形录像回放。" }
                     }
-                    div { style: "display: flex; gap: 6px;",
+                    div { style: "display: flex; gap: 6px; flex-wrap: wrap;",
                         button {
                             class: if tab.read().as_str() == "sessions" { "pk-btn pk-btn-primary pk-btn-sm" } else { "pk-btn pk-btn-sm" },
                             onclick: move |_| tab.set("sessions".to_string()),
@@ -192,6 +199,11 @@ pub fn AuditHistoryPage() -> Element {
                             class: if tab.read().as_str() == "commands" { "pk-btn pk-btn-primary pk-btn-sm" } else { "pk-btn pk-btn-sm" },
                             onclick: move |_| tab.set("commands".to_string()),
                             "全文命令检索"
+                        }
+                        button {
+                            class: if tab.read().as_str() == "k8s" { "pk-btn pk-btn-primary pk-btn-sm" } else { "pk-btn pk-btn-sm" },
+                            onclick: move |_| tab.set("k8s".to_string()),
+                            "K8s 动词审计"
                         }
                         button {
                             class: if tab.read().as_str() == "events" { "pk-btn pk-btn-primary pk-btn-sm" } else { "pk-btn pk-btn-sm" },
@@ -226,7 +238,7 @@ pub fn AuditHistoryPage() -> Element {
                                         rsx! {
                                             tr { key: "{sess.id}",
                                                 td { style: "font-weight: 600;", "{sess.username}" }
-                                                td { class: "pk-mono", "{sess.os_username}@{sess.asset_name}" }
+                                                td { class: "pk-mono", "[{sess.protocol.as_str()}] {sess.os_username}@{sess.asset_name}" }
                                                 td { span { class: "{badge}", "{status_label}" } }
                                                 td { class: "pk-mono", "{sess.client_ip}" }
                                                 td { class: "pk-mono", "{started_str}" }
@@ -275,6 +287,7 @@ pub fn AuditHistoryPage() -> Element {
                                         let (risk_badge, action_label) = match cmd.risk_action.as_str() {
                                             "block" => ("pk-badge pk-badge-red", "已拦截"),
                                             "terminate_session" => ("pk-badge pk-badge-red", "已断连"),
+                                            "review" => ("pk-badge pk-badge-amber", "复核挂起"),
                                             "audit_high" => ("pk-badge pk-badge-amber", "高危"),
                                             _ => ("pk-badge pk-badge-slate", "放行"),
                                         };
@@ -291,6 +304,52 @@ pub fn AuditHistoryPage() -> Element {
                                                         class: "pk-btn pk-btn-sm",
                                                         "跳转回放"
                                                     }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if tab.read().as_str() == "k8s" {
+                    div { class: "pk-card",
+                        if k8s_events.read().is_empty() {
+                            p { style: "color: var(--text-muted); font-size: 13px;", "暂无 Kubernetes API 细粒度动词审计记录。" }
+                        } else {
+                            table { class: "pk-table",
+                                thead {
+                                    tr {
+                                        th { "时间" }
+                                        th { "动词 (Verb)" }
+                                        th { "命名空间" }
+                                        th { "资源对象" }
+                                        th { "请求路径" }
+                                        th { "状态码" }
+                                    }
+                                }
+                                tbody {
+                                    for ev in k8s_events.read().iter() {
+                                        {
+                                            let ts = ev.created_at.format("%Y-%m-%d %H:%M:%S").to_string();
+                                            let verb_cls = match ev.verb.as_str() {
+                                                "delete" | "exec" => "pk-badge pk-badge-red",
+                                                "create" | "update" | "patch" => "pk-badge pk-badge-amber",
+                                                _ => "pk-badge pk-badge-blue",
+                                            };
+                                            let obj = if ev.resource_name.is_empty() {
+                                                ev.resource_kind.clone()
+                                            } else {
+                                                format!("{}/{}", ev.resource_kind, ev.resource_name)
+                                            };
+                                            rsx! {
+                                                tr { key: "{ev.id}",
+                                                    td { class: "pk-mono", "{ts}" }
+                                                    td { span { class: "{verb_cls}", "{ev.verb}" } }
+                                                    td { class: "pk-mono", "{ev.namespace}" }
+                                                    td { class: "pk-mono", "{obj}" }
+                                                    td { class: "pk-mono", style: "font-size: 11px;", "{ev.request_path}" }
+                                                    td { class: "pk-mono", "{ev.status_code}" }
                                                 }
                                             }
                                         }
@@ -349,6 +408,8 @@ pub fn AuditSessionReplayPage(id: String) -> Element {
     let mut risk_summary = use_signal(|| Option::<picket_api_types::SessionRiskSummaryDto>::None);
     let mut analyzing = use_signal(|| false);
     let mut cast_text = use_signal(String::new);
+    let mut rdp_frames = use_signal(Vec::<RdpRecordedFrameDto>::new);
+    let mut rdp_frame_idx = use_signal(|| 0usize);
     let mut commands = use_signal(Vec::<SessionCommandDto>::new);
     let mut loading = use_signal(|| true);
 
@@ -360,8 +421,10 @@ pub fn AuditSessionReplayPage(id: String) -> Element {
             loading.set(true);
             if let Ok(sid) = Uuid::parse_str(&raw_id) {
                 let mut has_rec = false;
+                let mut is_rdp = false;
                 if let Ok(s) = api_client::get_session(sid).await {
                     has_rec = s.has_recording;
+                    is_rdp = s.protocol == AssetProtocol::Rdp;
                     if let Some(ref val) = s.ai_risk_summary
                         && let Ok(parsed) = serde_json::from_value::<
                             picket_api_types::SessionRiskSummaryDto,
@@ -375,14 +438,50 @@ pub fn AuditSessionReplayPage(id: String) -> Element {
                     commands.set(c.items);
                 }
                 if has_rec {
-                    match api_client::fetch_recording_cast(sid).await {
-                        Ok(cast) => cast_text.set(cast),
-                        Err(e) => ctx.show_error(format!("无法读取会话录像：{}", e.message)),
+                    if is_rdp {
+                        match api_client::fetch_rdp_recording_frames(sid).await {
+                            Ok(frames) => rdp_frames.set(frames),
+                            Err(e) => {
+                                ctx.show_error(format!("无法读取 RDP 图形录像：{}", e.message))
+                            }
+                        }
+                    } else {
+                        match api_client::fetch_recording_cast(sid).await {
+                            Ok(cast) => cast_text.set(cast),
+                            Err(e) => ctx.show_error(format!("无法读取会话录像：{}", e.message)),
+                        }
                     }
                 }
             }
             loading.set(false);
         });
+    });
+
+    // Redraw RDP replay canvas whenever frames or selected index change
+    use_effect(move || {
+        let frames = rdp_frames.read().clone();
+        let idx = *rdp_frame_idx.read();
+        if frames.is_empty() {
+            return;
+        }
+        let upto = (idx + 1).min(frames.len());
+        let slice_json = serde_json::to_string(&frames[..upto]).unwrap_or_else(|_| "[]".into());
+        let js = format!(
+            r#"(function() {{
+                const canvas = document.getElementById('picket-rdp-replay-canvas');
+                if (!canvas) return;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#050914';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                const tiles = {slice_json};
+                for (const t of tiles) {{
+                    const img = new Image();
+                    img.onload = () => ctx.drawImage(img, t.x, t.y, t.width, t.height);
+                    img.src = 'data:image/png;base64,' + t.png_base64;
+                }}
+            }})();"#
+        );
+        let _ = document::eval(&js);
     });
 
     rsx! {
@@ -474,6 +573,57 @@ pub fn AuditSessionReplayPage(id: String) -> Element {
 
                 if *loading.read() {
                     div { class: "pk-card", "正在校验 SHA-256 防篡改摘要并加载审计数据..." }
+                } else if !rdp_frames.read().is_empty() {
+                    {
+                        let total = rdp_frames.read().len();
+                        let cur = (*rdp_frame_idx.read()).min(total.saturating_sub(1));
+                        let cur_offset = rdp_frames.read().get(cur).map_or(0, |f| f.offset_ms);
+                        rsx! {
+                            div { class: "pk-card", style: "margin-bottom: 18px;",
+                                div { style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;",
+                                    h3 { style: "margin: 0;", "RDP 图形录像回放（SHA-256 已校验 · 共 {total} 帧）" }
+                                    span { class: "pk-mono", style: "font-size: 12px; color: var(--text-muted);", "帧 #{cur + 1}/{total} · +{cur_offset}ms" }
+                                }
+                                canvas {
+                                    id: "picket-rdp-replay-canvas",
+                                    width: "1024",
+                                    height: "540",
+                                    style: "display: block; width: 100%; max-width: 1024px; border-radius: 8px; border: 1px solid var(--border); background: #050914; margin-bottom: 12px;",
+                                }
+                                div { style: "display: flex; align-items: center; gap: 10px;",
+                                    button {
+                                        class: "pk-btn pk-btn-sm",
+                                        onclick: move |_| rdp_frame_idx.set(0),
+                                        "首帧"
+                                    }
+                                    button {
+                                        class: "pk-btn pk-btn-sm",
+                                        disabled: cur == 0,
+                                        onclick: move |_| rdp_frame_idx.set(cur.saturating_sub(1)),
+                                        "上一帧"
+                                    }
+                                    input {
+                                        r#type: "range",
+                                        min: "0",
+                                        max: "{total.saturating_sub(1)}",
+                                        value: "{cur}",
+                                        style: "flex: 1;",
+                                        oninput: move |e| {
+                                            if let Ok(v) = e.value().parse::<usize>() {
+                                                rdp_frame_idx.set(v);
+                                            }
+                                        },
+                                    }
+                                    button {
+                                        class: "pk-btn pk-btn-sm",
+                                        disabled: cur + 1 >= total,
+                                        onclick: move |_| rdp_frame_idx.set((cur + 1).min(total.saturating_sub(1))),
+                                        "下一帧"
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } else if !cast_text.read().is_empty() {
                     CastPlayer {
                         cast_ndjson: cast_text.read().clone(),

@@ -76,9 +76,14 @@ pub fn ConsoleShell(active: String, children: Element) -> Element {
                             "Web SQL 工作台"
                         }
                         Link {
+                            to: Route::WebApps {},
+                            class: if active == "web-apps" { "pk-nav-item active" } else { "pk-nav-item" },
+                            "内网 Web 应用"
+                        }
+                        Link {
                             to: Route::Approvals {},
                             class: if active == "approvals" { "pk-nav-item active" } else { "pk-nav-item" },
-                            "JIT 提权审批"
+                            "JIT 与命令审批"
                         }
                         Link {
                             to: Route::Assets {},

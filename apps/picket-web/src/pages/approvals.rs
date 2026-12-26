@@ -1,7 +1,8 @@
 use dioxus::prelude::*;
 use picket_api_types::{
-    AccessRequestDto, AccessRequestStatus, AssetDto, CreateAccessRequestPayload,
-    CreateWebhookChannelRequest, UserRole, WebhookChannelDto, WebhookProvider,
+    AccessRequestDto, AccessRequestStatus, AssetDto, CommandApprovalDto,
+    CreateAccessRequestPayload, CreateWebhookChannelRequest, UserRole, WebhookChannelDto,
+    WebhookProvider,
 };
 use uuid::Uuid;
 
@@ -13,6 +14,7 @@ pub fn ApprovalsPage() -> Element {
     let mut ctx = use_context::<AppContext>();
     let mut assets = use_signal(Vec::<AssetDto>::new);
     let mut requests = use_signal(Vec::<AccessRequestDto>::new);
+    let mut cmd_approvals = use_signal(Vec::<CommandApprovalDto>::new);
     let mut webhooks = use_signal(Vec::<WebhookChannelDto>::new);
     let mut filter_status = use_signal(String::new);
 
@@ -46,6 +48,9 @@ pub fn ApprovalsPage() -> Element {
             match api_client::list_jit_requests(st_opt).await {
                 Ok(list) => requests.set(list),
                 Err(e) => ctx.show_error(e.message),
+            }
+            if let Ok(list) = api_client::list_command_approvals().await {
+                cmd_approvals.set(list);
             }
         });
     };
@@ -427,6 +432,100 @@ pub fn ApprovalsPage() -> Element {
                                                             }
                                                         } else {
                                                             span { style: "font-size: 12px; color: var(--text-muted);", "—" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                div { class: "pk-card", style: "margin-top: 20px;",
+                    div { style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;",
+                        div {
+                            h3 { style: "margin: 0;", "高危命令实时复核队列 (Suspend & Approve)" }
+                            p { style: "margin: 4px 0 0 0; font-size: 12px; color: var(--text-muted);",
+                                "命中 `review` 策略的实时 SSH 命令将自动挂起并经 PG LISTEN/NOTIFY 跨节点等待管理员放行或拒绝。"
+                            }
+                        }
+                        button { class: "pk-btn pk-btn-sm", onclick: move |_| reload_requests(), "刷新复核队列" }
+                    }
+                    if cmd_approvals.read().is_empty() {
+                        p { style: "color: var(--text-muted); font-size: 13px;", "当前暂无挂起的高危命令复核请求。" }
+                    } else {
+                        table { class: "pk-table",
+                            thead {
+                                tr {
+                                    th { "命中规则" }
+                                    th { "挂起命令" }
+                                    th { "状态" }
+                                    th { "过期时间" }
+                                    if is_admin {
+                                        th { "实时裁决" }
+                                    }
+                                }
+                            }
+                            tbody {
+                                for ca in cmd_approvals.read().iter() {
+                                    {
+                                        let id = ca.id;
+                                        let rule = ca.rule_name.clone();
+                                        let cmd_txt = ca.command_text.clone();
+                                        let status = ca.status.clone();
+                                        let (cls, label) = match status.as_str() {
+                                            "pending" => ("pk-badge pk-badge-amber", "挂起待审"),
+                                            "approved" => ("pk-badge pk-badge-green", "已放行"),
+                                            "denied" => ("pk-badge pk-badge-red", "已拒绝"),
+                                            _ => ("pk-badge pk-badge-slate", "已超时"),
+                                        };
+                                        let exp_str = ca.expires_at.format("%H:%M:%S").to_string();
+                                        rsx! {
+                                            tr { key: "{id}",
+                                                td { style: "font-weight: 600;", "{rule}" }
+                                                td { class: "pk-mono", style: "color: #fde68a; max-width: 360px; word-break: break-all;", "{cmd_txt}" }
+                                                td { span { class: "{cls}", "{label}" } }
+                                                td { class: "pk-mono", "{exp_str}" }
+                                                if is_admin {
+                                                    td {
+                                                        if status == "pending" {
+                                                            div { style: "display: flex; gap: 6px;",
+                                                                button {
+                                                                    class: "pk-btn pk-btn-primary pk-btn-sm",
+                                                                    onclick: move |_| {
+                                                                        spawn(async move {
+                                                                            match api_client::approve_command(id, "控制台放行").await {
+                                                                                Ok(_) => {
+                                                                                    ctx.show_info("已放行挂起命令，目标终端将继续执行");
+                                                                                    reload_requests();
+                                                                                }
+                                                                                Err(e) => ctx.show_error(e.message),
+                                                                            }
+                                                                        });
+                                                                    },
+                                                                    "放行执行"
+                                                                }
+                                                                button {
+                                                                    class: "pk-btn pk-btn-danger pk-btn-sm",
+                                                                    onclick: move |_| {
+                                                                        spawn(async move {
+                                                                            match api_client::deny_command(id, "控制台拒绝").await {
+                                                                                Ok(_) => {
+                                                                                    ctx.show_info("已拒绝该高危命令");
+                                                                                    reload_requests();
+                                                                                }
+                                                                                Err(e) => ctx.show_error(e.message),
+                                                                            }
+                                                                        });
+                                                                    },
+                                                                    "拒绝拦截"
+                                                                }
+                                                            }
+                                                        } else {
+                                                            span { style: "font-size: 12px; color: var(--text-muted);", "{ca.decision_note}" }
                                                         }
                                                     }
                                                 }

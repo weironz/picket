@@ -14,6 +14,7 @@ use crate::pages::rdp_desktop::RdpDesktopPage;
 use crate::pages::sql_workbench::SqlWorkbenchPage;
 use crate::pages::sso::SsoSettingsPage;
 use crate::pages::users::UsersPage;
+use crate::pages::web_apps::WebAppsPage;
 use crate::pages::workspace::WorkspacePage;
 
 #[derive(Debug, Clone, Routable, PartialEq)]
@@ -29,6 +30,8 @@ pub enum Route {
     Workspace {},
     #[route("/sql")]
     SqlWorkbench {},
+    #[route("/apps")]
+    WebApps {},
     #[route("/k8s/:asset_id")]
     K8sTerminal { asset_id: String },
     #[route("/rdp/:asset_id/:account_id")]
@@ -94,6 +97,11 @@ fn Workspace() -> Element {
 #[component]
 fn SqlWorkbench() -> Element {
     rsx! { SqlWorkbenchPage {} }
+}
+
+#[component]
+fn WebApps() -> Element {
+    rsx! { WebAppsPage {} }
 }
 
 #[component]

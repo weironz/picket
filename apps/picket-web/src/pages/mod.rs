@@ -10,4 +10,5 @@ pub mod rdp_desktop;
 pub mod sql_workbench;
 pub mod sso;
 pub mod users;
+pub mod web_apps;
 pub mod workspace;
