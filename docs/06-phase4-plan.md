@@ -52,7 +52,7 @@ flowchart TD
   - `POST /api/v1/assets/{id}/accounts/{account_id}/rotate`（支持传入新凭据或自动生成高强度随机密码并记录 `credential_rotation_logs` 与安全审计事件）；
   - `GET/POST/DELETE /api/v1/sso/providers`（支持 OIDC / Keycloak / 飞书 / 企微动态配置并启用持久化 `OidcClient` 登录跳转）。
 - **验收**：
-  - [ ] 集成测试 `apps/picket-server/tests/governance_e2e.rs` 覆盖资产分组策略放行/拒绝、批量导入导出、凭据轮换与 SSO 提供商 CRUD。
+  - [x] 集成测试 `apps/picket-server/tests/governance_e2e.rs` 覆盖资产分组策略放行/拒绝、批量导入导出、凭据轮换与 SSO 提供商 CRUD。
 
 ### Step 27（B1）：Web SQL 查询工作台（脱敏 + SQL Guard）与 K8s Pod WebSocket 终端
 - **Web SQL 查询工作台**：

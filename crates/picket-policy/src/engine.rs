@@ -10,7 +10,8 @@ use picket_db::PicketRepo;
 use tracing::{info, warn};
 
 use crate::entities::{
-    EvalContext, EvalPrincipal, EvalResource, build_context, build_entities, build_entity_uid,
+    EvalContext, EvalPrincipal, EvalResource, build_context, build_entities_with_groups,
+    build_entity_uid,
 };
 
 const SCHEMA_SRC: &str = include_str!("schema.cedarschema");
@@ -86,7 +87,29 @@ pub fn evaluate_against_policy_set(
     resource: &EvalResource,
     context: &EvalContext,
 ) -> Result<AuthorizationDecision, AppError> {
-    let (principal_uid, resource_uid, entities) = build_entities(principal, resource, schema)?;
+    evaluate_against_policy_set_with_groups(
+        policies,
+        schema,
+        principal,
+        action_name,
+        resource,
+        &[],
+        context,
+    )
+}
+
+/// Evaluate a request against an explicit `PolicySet` with explicit database-managed `AssetGroup` memberships.
+pub fn evaluate_against_policy_set_with_groups(
+    policies: &PolicySet,
+    schema: &Schema,
+    principal: &EvalPrincipal,
+    action_name: &str,
+    resource: &EvalResource,
+    asset_groups: &[String],
+    context: &EvalContext,
+) -> Result<AuthorizationDecision, AppError> {
+    let (principal_uid, resource_uid, entities) =
+        build_entities_with_groups(principal, resource, asset_groups, schema)?;
     let action_uid = build_entity_uid("Picket::Action", action_name)?;
     let cedar_ctx = build_context(context)?;
 
@@ -197,7 +220,7 @@ impl PolicyEvaluator {
         Ok(compiled)
     }
 
-    /// Evaluate a live access request against the cached Cedar `PolicySet`.
+    /// Evaluate a live access request against the cached Cedar `PolicySet` including live DB `AssetGroup` memberships.
     pub async fn authorize(
         &self,
         principal: &EvalPrincipal,
@@ -206,12 +229,18 @@ impl PolicyEvaluator {
         context: &EvalContext,
     ) -> Result<AuthorizationDecision, AppError> {
         let policies = self.get_or_load_policies().await?;
-        evaluate_against_policy_set(
+        let asset_groups = self
+            .repo
+            .list_asset_group_names_for_asset(resource.asset_id)
+            .await
+            .unwrap_or_default();
+        evaluate_against_policy_set_with_groups(
             &policies,
             &self.schema,
             principal,
             action_name,
             resource,
+            &asset_groups,
             context,
         )
     }

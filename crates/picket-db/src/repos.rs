@@ -417,6 +417,22 @@ impl PicketRepo {
         .map_err(|e| AppError::Storage(format!("failed to list asset accounts for asset: {e}")))
     }
 
+    pub async fn list_asset_group_names_for_asset(
+        &self,
+        asset_id: Uuid,
+    ) -> Result<Vec<String>, AppError> {
+        sqlx::query_scalar::<_, String>(
+            "SELECT g.name FROM asset_groups g \
+             INNER JOIN asset_group_members m ON m.group_id = g.id \
+             WHERE m.asset_id = $1 \
+             ORDER BY g.name ASC",
+        )
+        .bind(asset_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AppError::Storage(format!("failed to list asset groups for asset: {e}")))
+    }
+
     pub async fn list_enabled_policies(&self) -> Result<Vec<PolicyRow>, AppError> {
         sqlx::query_as::<_, PolicyRow>(
             "SELECT * FROM policies WHERE is_enabled = TRUE ORDER BY created_at ASC",

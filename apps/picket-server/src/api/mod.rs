@@ -3,6 +3,7 @@ pub mod assets;
 pub mod audit;
 pub mod auth;
 pub mod command_rules;
+pub mod governance;
 pub mod jit;
 pub mod k8s;
 pub mod mcp;
@@ -76,16 +77,39 @@ pub fn router() -> Router<AppState> {
         .route("/mcp/approvals", get(mcp::list_approvals))
         .route("/mcp/approvals/{id}/approve", post(mcp::approve_write))
         .route("/mcp/approvals/{id}/deny", post(mcp::deny_write))
-        // Assets & Vault-sealed Accounts
+        // Assets, Asset Groups, Bulk Import/Export, Vault Rotation & SSO
         .route(
             "/assets",
             get(assets::list_assets).post(assets::create_asset),
         )
+        .route("/assets/import", post(governance::bulk_import_assets))
+        .route("/assets/export", get(governance::export_assets))
         .route("/assets/{id}", delete(assets::delete_asset))
         .route("/assets/{id}/accounts", post(assets::create_asset_account))
         .route(
             "/assets/{id}/accounts/{account_id}",
             delete(assets::delete_asset_account),
+        )
+        .route(
+            "/assets/{id}/accounts/{account_id}/rotate",
+            post(governance::rotate_account_secret),
+        )
+        .route(
+            "/asset-groups",
+            get(governance::list_asset_groups).post(governance::create_asset_group),
+        )
+        .route("/asset-groups/{id}", delete(governance::delete_asset_group))
+        .route(
+            "/asset-groups/{id}/members",
+            put(governance::update_asset_group_members),
+        )
+        .route(
+            "/sso/providers",
+            get(governance::list_sso_providers).post(governance::create_sso_provider),
+        )
+        .route(
+            "/sso/providers/{id}",
+            delete(governance::delete_sso_provider),
         )
         // Cedar Policies, Simulator & NL-to-Cedar Drafting
         .route(

@@ -52,6 +52,16 @@ pub fn build_entities(
     resource: &EvalResource,
     schema: &Schema,
 ) -> Result<(EntityUid, EntityUid, Entities), AppError> {
+    build_entities_with_groups(principal, resource, &[], schema)
+}
+
+/// Build the per-request Cedar `Entities` store including database-managed `AssetGroup` parents.
+pub fn build_entities_with_groups(
+    principal: &EvalPrincipal,
+    resource: &EvalResource,
+    asset_groups: &[String],
+    schema: &Schema,
+) -> Result<(EntityUid, EntityUid, Entities), AppError> {
     let mut entities = Vec::new();
 
     // UserGroup parent entities
@@ -85,7 +95,7 @@ pub fn build_entities(
             .map_err(|e| AppError::Internal(format!("Cedar User entity error: {e}")))?,
     );
 
-    // AssetGroup parent entities (`env-<env>` + `tag-<k>:<v>`)
+    // AssetGroup parent entities (`env-<env>`, `tag-<k>:<v>`, plus explicit DB asset_groups)
     let mut asset_parents = HashSet::new();
     let env_group = build_entity_uid("Picket::AssetGroup", &format!("env-{}", resource.env))?;
     asset_parents.insert(env_group.clone());
@@ -93,6 +103,17 @@ pub fn build_entities(
         Entity::new(env_group, HashMap::new(), HashSet::new())
             .map_err(|e| AppError::Internal(format!("Cedar AssetGroup env entity error: {e}")))?,
     );
+
+    for group_name in asset_groups {
+        let ag_uid = build_entity_uid("Picket::AssetGroup", group_name)?;
+        if asset_parents.insert(ag_uid.clone()) {
+            entities.push(
+                Entity::new(ag_uid, HashMap::new(), HashSet::new()).map_err(|e| {
+                    AppError::Internal(format!("Cedar AssetGroup member entity error: {e}"))
+                })?,
+            );
+        }
+    }
 
     for (k, v) in &resource.tags {
         let tag_group = build_entity_uid("Picket::AssetGroup", &format!("tag-{k}:{v}"))?;
