@@ -61,7 +61,7 @@ flowchart TD
   - `analyze_session_risk`：结合 `session_commands` 与 `sessions` 元数据（含 `ai_agent` 责任人归因），支持可选 OpenAI-compatible 私有模型或内置确定性安全规则引擎，输出 `SessionRiskSummary`（`risk_score 0..100`、`risk_level`、`summary_zh`、`findings`、`recommended_actions`）并持久化至 `sessions.ai_risk_summary`；
   - 暴露 `POST /api/v1/audit/sessions/{id}/analyze`。
 - **验收**：
-  - [ ] 脱敏单测 + 端到端集成测试 `apps/picket-server/tests/ai_audit_e2e.rs` 验证高危操作评分、脱敏不泄漏密钥与 `ai_risk_summary` 持久化。
+  - [x] 脱敏单测 + 端到端集成测试 `apps/picket-server/tests/ai_audit_e2e.rs` 验证高危操作评分、脱敏不泄漏密钥与 `ai_risk_summary` 持久化。
 
 ### Step 23：Web 控制台多协议/AI 研判升级 + 交互式终端工作台 `picket ui`（M11）
 - **Web 控制台**：

@@ -8,6 +8,10 @@ pub enum CommandChannelType {
     Pty,
     Exec,
     Sftp,
+    Sql,
+    K8sApi,
+    McpReadonly,
+    McpWrite,
 }
 
 impl CommandChannelType {
@@ -17,6 +21,10 @@ impl CommandChannelType {
             Self::Pty => "pty",
             Self::Exec => "exec",
             Self::Sftp => "sftp",
+            Self::Sql => "sql",
+            Self::K8sApi => "k8s_api",
+            Self::McpReadonly => "mcp_readonly",
+            Self::McpWrite => "mcp_write",
         }
     }
 }
@@ -62,4 +70,26 @@ pub struct CommandSearchQuery {
     pub session_id: Option<Uuid>,
     pub page: Option<u32>,
     pub page_size: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RiskFindingDto {
+    pub severity: String,
+    pub category: String,
+    pub command_excerpt: String,
+    pub offset_ms: i64,
+    pub explanation_zh: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionRiskSummaryDto {
+    pub session_id: Uuid,
+    pub risk_score: u8,
+    pub risk_level: String,
+    pub summary_zh: String,
+    pub findings: Vec<RiskFindingDto>,
+    pub recommended_actions: Vec<String>,
+    pub analyzer: String,
+    pub scrubbed_command_count: usize,
+    pub analyzed_at: DateTime<Utc>,
 }

@@ -1,6 +1,6 @@
 [package]
 name = "picket-ai"
-description = "Phase 2/3 opt-in AI governance helpers: secret scrubber, NL-to-Cedar drafter, and async session risk summarizer"
+description = "Phase 3 opt-in AI governance helpers: deterministic secret scrubber and offline post-session risk analyzer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,3 +10,14 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+chrono.workspace = true
+picket-api-types.workspace = true
+picket-core.workspace = true
+picket-db.workspace = true
+regex.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tracing.workspace = true
+uuid.workspace = true

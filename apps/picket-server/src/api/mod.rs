@@ -113,6 +113,7 @@ pub fn router() -> Router<AppState> {
         .route("/sessions/{id}/terminate", post(audit::terminate_session))
         .route("/audit/commands", get(audit::search_commands))
         .route("/audit/events", get(audit::list_audit_events))
+        .route("/audit/sessions/{id}/analyze", post(audit::analyze_session))
         .route(
             "/audit/recordings/{session_id}/stream",
             get(audit::stream_recording),

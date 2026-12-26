@@ -11,6 +11,9 @@ pub enum SessionClientSource {
     Web,
     NativeSsh,
     McpAgent,
+    NativePg,
+    NativeMysql,
+    K8sProxy,
 }
 
 impl SessionClientSource {
@@ -20,6 +23,9 @@ impl SessionClientSource {
             Self::Web => "web",
             Self::NativeSsh => "native_ssh",
             Self::McpAgent => "mcp_agent",
+            Self::NativePg => "native_pg",
+            Self::NativeMysql => "native_mysql",
+            Self::K8sProxy => "k8s_proxy",
         }
     }
 }

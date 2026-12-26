@@ -17,6 +17,7 @@ clap.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 mime_guess.workspace = true
+picket-ai.workspace = true
 picket-api-types.workspace = true
 picket-audit.workspace = true
 picket-ca.workspace = true

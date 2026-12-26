@@ -7,8 +7,8 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use picket_api_types::{
     AssetProtocol, AuditEventDto, CommandChannelType, CommandSearchQuery, PageResponse,
-    PrincipalType, SessionClientSource, SessionCommandDto, SessionDto, SessionStatus,
-    TerminateSessionRequest,
+    PrincipalType, SessionClientSource, SessionCommandDto, SessionDto, SessionRiskSummaryDto,
+    SessionStatus, TerminateSessionRequest,
 };
 use picket_audit::verify_and_decompress_cast;
 use picket_core::{AppError, ControlEvent, ControlEventBus};
@@ -300,6 +300,10 @@ pub async fn search_commands(
             channel_type: match r.channel_type.as_str() {
                 "exec" => CommandChannelType::Exec,
                 "sftp" => CommandChannelType::Sftp,
+                "sql" => CommandChannelType::Sql,
+                "k8s_api" => CommandChannelType::K8sApi,
+                "mcp_readonly" => CommandChannelType::McpReadonly,
+                "mcp_write" => CommandChannelType::McpWrite,
                 _ => CommandChannelType::Pty,
             },
             command_text: r.command_text,
@@ -381,6 +385,33 @@ pub async fn stream_recording(
     Ok((headers, Body::from(cast_ndjson)).into_response())
 }
 
+/// `POST /api/v1/audit/sessions/:id/analyze` — offline post-session AI/deterministic risk summary with secret scrubbing.
+pub async fn analyze_session(
+    State(state): State<AppState>,
+    AuditorUser(actor): AuditorUser,
+    ClientIp(client_ip): ClientIp,
+    Path(session_id): Path<Uuid>,
+) -> ApiResult<Json<SessionRiskSummaryDto>> {
+    let summary = picket_ai::analyze_session_risk(&state.pool, session_id).await?;
+    let _ = state
+        .repo
+        .insert_audit_event(NewAuditEvent {
+            actor_id: Some(actor.id),
+            event_type: "audit.session.analyze",
+            target_type: "session",
+            target_id: Some(&session_id.to_string()),
+            client_ip: Some(&client_ip),
+            decision: "allow",
+            detail: serde_json::json!({
+                "risk_score": summary.risk_score,
+                "risk_level": summary.risk_level,
+                "analyzer": summary.analyzer,
+            }),
+        })
+        .await;
+    Ok(Json(summary))
+}
+
 fn joined_to_dto(row: SessionJoinedRow) -> SessionDto {
     SessionDto {
         id: row.id,
@@ -405,6 +436,9 @@ fn joined_to_dto(row: SessionJoinedRow) -> SessionDto {
         client_source: match row.client_source.as_str() {
             "native_ssh" => SessionClientSource::NativeSsh,
             "mcp_agent" => SessionClientSource::McpAgent,
+            "native_pg" => SessionClientSource::NativePg,
+            "native_mysql" => SessionClientSource::NativeMysql,
+            "k8s_proxy" => SessionClientSource::K8sProxy,
             _ => SessionClientSource::Web,
         },
         client_ip: row.client_ip,
