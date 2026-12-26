@@ -54,6 +54,12 @@ clap = { version = "4.6", features = ["derive", "env"] }
 # Security & secret hygiene
 secrecy = "0.10"
 zeroize = { version = "1.9", features = ["derive"] }
+sha2 = "0.10"
+rand = "0.10"
+hex = "0.4"
+
+# PostgreSQL storage
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
 
 # Observability
 tracing = "0.1"
