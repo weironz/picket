@@ -10,8 +10,11 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+async-trait.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 zeroize.workspace = true

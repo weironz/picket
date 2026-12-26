@@ -40,11 +40,13 @@ picket-core = { path = "crates/picket-core" }
 # Serialization, time & identifiers
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+toml = "1.2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 uuid = { version = "1.30", features = ["serde"] }
 thiserror = "2.0"
 
 # Async runtime, HTTP & CLI
+async-trait = "0.1"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "io-util", "signal", "sync", "time"] }
 axum = { version = "0.8", features = ["json", "ws", "macros"] }
 clap = { version = "4.6", features = ["derive", "env"] }
