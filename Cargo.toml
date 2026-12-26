@@ -38,6 +38,12 @@ picket-api-types = { path = "crates/picket-api-types" }
 picket-core = { path = "crates/picket-core" }
 picket-db = { path = "crates/picket-db" }
 picket-vault = { path = "crates/picket-vault" }
+picket-ca = { path = "crates/picket-ca" }
+picket-iam = { path = "crates/picket-iam" }
+picket-policy = { path = "crates/picket-policy" }
+picket-audit = { path = "crates/picket-audit" }
+picket-gateway-ssh = { path = "crates/picket-gateway-ssh" }
+dashmap = "6.1"
 
 # Serialization, time & identifiers
 serde = { version = "1.0", features = ["derive"] }

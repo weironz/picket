@@ -122,9 +122,12 @@ impl SshCaService {
         valid_after: u64,
         valid_before: u64,
     ) -> Result<EphemeralSshCredential, AppError> {
-        let mut rng = rand::rng();
-        let ephemeral_private = PrivateKey::random(&mut rng, Algorithm::Ed25519)
-            .map_err(|e| AppError::Crypto(format!("failed to generate ephemeral SSH key: {e}")))?;
+        let ephemeral_private = {
+            let mut rng = rand::rng();
+            PrivateKey::random(&mut rng, Algorithm::Ed25519).map_err(|e| {
+                AppError::Crypto(format!("failed to generate ephemeral SSH key: {e}"))
+            })?
+        };
 
         let mut nonce = vec![0u8; 32];
         rand::fill(nonce.as_mut_slice());
@@ -212,9 +215,12 @@ async fn load_or_create_ca_keypair(
         return Ok(key);
     }
 
-    let mut rng = rand::rng();
-    let key = PrivateKey::random(&mut rng, Algorithm::Ed25519)
-        .map_err(|e| AppError::Crypto(format!("failed to generate {ca_type} Ed25519 key: {e}")))?;
+    let key = {
+        let mut rng = rand::rng();
+        PrivateKey::random(&mut rng, Algorithm::Ed25519).map_err(|e| {
+            AppError::Crypto(format!("failed to generate {ca_type} Ed25519 key: {e}"))
+        })?
+    };
     let pub_openssh = key
         .public_key()
         .to_openssh()

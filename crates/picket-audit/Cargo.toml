@@ -14,7 +14,6 @@ bytes.workspace = true
 chrono.workspace = true
 hex.workspace = true
 object_store.workspace = true
-picket-api-types.workspace = true
 picket-core.workspace = true
 picket-db.workspace = true
 regex.workspace = true

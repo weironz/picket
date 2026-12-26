@@ -4151,7 +4151,6 @@ dependencies = [
  "chrono",
  "hex",
  "object_store",
- "picket-api-types",
  "picket-core",
  "picket-db",
  "regex",
@@ -4217,7 +4216,22 @@ dependencies = [
 name = "picket-gateway-ssh"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "chrono",
+ "dashmap",
+ "picket-audit",
+ "picket-ca",
  "picket-core",
+ "picket-db",
+ "picket-iam",
+ "picket-policy",
+ "picket-vault",
+ "russh",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
