@@ -10,3 +10,19 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+bytes.workspace = true
+chrono.workspace = true
+hex.workspace = true
+object_store.workspace = true
+picket-api-types.workspace = true
+picket-core.workspace = true
+picket-db.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+vte.workspace = true
+zstd.workspace = true

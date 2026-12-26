@@ -1,12 +1,17 @@
-//! Terminal command tracking (`vte`), high-risk command interception, and `.cast.zst` session recording.
-//!
-//! Full stream recorder and `object_store` archival land in Step 6 of the MVP plan.
+//! Terminal command tracking (`vte`), deterministic risk interception, and `.cast.zst` session recording.
 
-/// Enforcement action decided by deterministic command risk rules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RiskDisposition {
-    Allow,
-    AuditHigh,
-    Block,
-    TerminateSession,
-}
+pub mod command_writer;
+pub mod recorder;
+pub mod risk_matcher;
+pub mod storage;
+pub mod vte_tracker;
+
+pub use command_writer::AsyncCommandWriter;
+pub use recorder::{
+    AsciinemaRecorder, FORMAT_ASCIINEMA_V2_ZST, FinalizedRecording, verify_and_decompress_cast,
+};
+pub use risk_matcher::{
+    CommandRiskMatcher, CompiledRuleSet, RiskDisposition, RiskEvaluation, format_block_banner,
+};
+pub use storage::RecordingStore;
+pub use vte_tracker::TerminalCommandTracker;
