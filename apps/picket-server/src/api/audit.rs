@@ -385,6 +385,33 @@ pub async fn stream_recording(
     Ok((headers, Body::from(cast_ndjson)).into_response())
 }
 
+/// `GET /api/v1/audit/recordings/:session_id/rdp-frames` — verifies SHA-256 and returns
+/// timestamped PNG tile frames (`Vec<RdpRecordedFrame>`) for HTML5 Canvas graphical replay.
+pub async fn get_rdp_recording_frames(
+    State(state): State<AppState>,
+    AuditorUser(_auditor): AuditorUser,
+    Path(session_id): Path<Uuid>,
+) -> ApiResult<Json<Vec<picket_gateway_rdp::recorder::RdpRecordedFrame>>> {
+    let rec = sqlx::query_as::<_, RecordingRow>("SELECT * FROM recordings WHERE session_id = $1")
+        .bind(session_id)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(|e| ApiError(AppError::Storage(format!("failed to query recording: {e}"))))?
+        .ok_or_else(|| ApiError(AppError::NotFound("recording not found for session".into())))?;
+
+    if rec.format != picket_gateway_rdp::recorder::RDP_RECORDING_FORMAT {
+        return Err(ApiError(AppError::BadRequest(format!(
+            "recording for session {session_id} is format '{}', not graphical RDP frames",
+            rec.format
+        ))));
+    }
+
+    let compressed = state.recording_store.get_bytes(&rec.object_key).await?;
+    let frames =
+        picket_gateway_rdp::recorder::decode_rdp_recording_zst(&compressed, &rec.sha256_checksum)?;
+    Ok(Json(frames))
+}
+
 /// `POST /api/v1/audit/sessions/:id/analyze` — offline post-session AI/deterministic risk summary with secret scrubbing.
 pub async fn analyze_session(
     State(state): State<AppState>,

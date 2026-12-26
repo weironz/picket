@@ -116,6 +116,10 @@ moka = { version = "0.12", features = ["future"] }
 vte = "0.15"
 regex = "1.13"
 sqlparser = "0.55"
+ironrdp = { version = "0.19", default-features = false, features = ["core", "pdu", "connector", "session", "graphics", "input"] }
+ironrdp-tls = { version = "0.3", default-features = false, features = ["rustls-ring"] }
+ironrdp-tokio = { version = "0.14", default-features = false }
+png = "0.17"
 zstd = "0.14"
 bytes = "1.12"
 object_store = { version = "0.12", features = ["aws"] }

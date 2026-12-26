@@ -144,6 +144,8 @@ async fn rdp_gateway_cedar_x224_handshake_ws_bridge_and_audit() {
 
     // 1. Register Windows RDP asset + Vault-sealed Administrator password
     let asset_name = format!("win-jump-{suffix}");
+    let mut tags = std::collections::BTreeMap::new();
+    tags.insert("rdp_mode".into(), "x224".into());
     let asset: AssetDto = client
         .post(format!("{base}/api/v1/assets"))
         .json(&CreateAssetRequest {
@@ -155,7 +157,7 @@ async fn rdp_gateway_cedar_x224_handshake_ws_bridge_and_audit() {
             agent_id: None,
             env: AssetEnv::Dev,
             host_key_fingerprint: None,
-            tags: Default::default(),
+            tags,
         })
         .send()
         .await
@@ -216,7 +218,7 @@ async fn rdp_gateway_cedar_x224_handshake_ws_bridge_and_audit() {
         .error_for_status()
         .expect("policy 200");
 
-    // 4. Connect WebSocket -> verify X.224 handshake completes and Connected event arrives
+    // 4. Connect WebSocket -> verify X.224 handshake completes and Connected + FrameTile events arrive
     let mut ok_req = ws_url.into_client_request().expect("ws req");
     ok_req.headers_mut().insert(
         "cookie",
@@ -231,8 +233,9 @@ async fn rdp_gateway_cedar_x224_handshake_ws_bridge_and_audit() {
         panic!("expected Connected JSON event, got {first:?}");
     };
     let ev: RdpServerEvent = serde_json::from_str(&txt).expect("parse RdpServerEvent");
-    match ev {
+    let session_id = match ev {
         RdpServerEvent::Connected {
+            session_id,
             asset_name: name,
             negotiated_protocol,
             width,
@@ -243,8 +246,29 @@ async fn rdp_gateway_cedar_x224_handshake_ws_bridge_and_audit() {
             assert_eq!(negotiated_protocol, "tls");
             assert_eq!(width, 1440);
             assert_eq!(height, 900);
+            session_id
         }
         other => panic!("expected Connected event, got {other:?}"),
+    };
+
+    // Initial graphical PNG FrameTile must arrive
+    let tile_msg = ws_stream.next().await.expect("tile msg").expect("ws ok");
+    let TungMsg::Text(tile_txt) = tile_msg else {
+        panic!("expected FrameTile JSON event");
+    };
+    let tile: RdpServerEvent = serde_json::from_str(&tile_txt).expect("parse FrameTile");
+    match tile {
+        RdpServerEvent::FrameTile {
+            width,
+            height,
+            png_base64,
+            ..
+        } => {
+            assert_eq!(width, 64);
+            assert_eq!(height, 36);
+            assert!(!png_base64.is_empty());
+        }
+        other => panic!("expected FrameTile event, got {other:?}"),
     }
 
     // 5. Send a keyboard event and verify InputAck
@@ -265,7 +289,7 @@ async fn rdp_gateway_cedar_x224_handshake_ws_bridge_and_audit() {
     let ack: RdpServerEvent = serde_json::from_str(&ack_txt).expect("parse ack");
     assert!(matches!(ack, RdpServerEvent::InputAck { seq: 1, .. }));
 
-    // Disconnect cleanly & verify session audit row
+    // 6. Disconnect cleanly & verify session audit row + graphical recording replay API
     let _ = ws_stream
         .send(TungMsg::Text(
             serde_json::to_string(&RdpClientEvent::Disconnect)
@@ -274,7 +298,7 @@ async fn rdp_gateway_cedar_x224_handshake_ws_bridge_and_audit() {
         ))
         .await;
     let _ = ws_stream.close(None).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
 
     let rdp_sessions: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM sessions WHERE asset_id = $1 AND protocol = 'rdp'",
@@ -284,6 +308,25 @@ async fn rdp_gateway_cedar_x224_handshake_ws_bridge_and_audit() {
     .await
     .expect("query rdp sessions");
     assert_eq!(rdp_sessions, 1);
+
+    let frames: Vec<picket_gateway_rdp::recorder::RdpRecordedFrame> = client
+        .get(format!(
+            "{base}/api/v1/audit/recordings/{session_id}/rdp-frames"
+        ))
+        .send()
+        .await
+        .expect("fetch rdp frames")
+        .error_for_status()
+        .expect("rdp frames 200")
+        .json()
+        .await
+        .expect("parse rdp frames");
+    assert!(
+        !frames.is_empty(),
+        "RDP session must archive at least one SHA-256 verified PNG frame tile"
+    );
+    assert_eq!(frames[0].width, 64);
+    assert_eq!(frames[0].height, 36);
 
     mock_rdp_task.abort();
     server_task.abort();

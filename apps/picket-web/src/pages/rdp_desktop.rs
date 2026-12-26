@@ -42,10 +42,20 @@ pub fn RdpDesktopPage(asset_id: String, account_id: String) -> Element {
                     try {{
                         const data = JSON.parse(ev.data);
                         if (data.type === 'connected') {{
+                            if (data.width && data.height) {{
+                                canvas.width = Math.min(data.width, 1920);
+                                canvas.height = Math.min(data.height, 1200);
+                            }}
                             const msg = '已接入 ' + data.os_username + '@' + data.asset_name + ' · 协商协议: ' + data.negotiated_protocol + ' · 会话 ' + data.session_id;
                             if (statusEl) statusEl.textContent = msg;
                             drawBanner('RDP 零信任会话已就绪 (' + data.negotiated_protocol + ')', msg, '#34d399');
                             appendLog('[CONNECTED] ' + msg);
+                        }} else if (data.type === 'frame_tile') {{
+                            const img = new Image();
+                            img.onload = () => {{
+                                ctx.drawImage(img, data.x, data.y, data.width, data.height);
+                            }};
+                            img.src = 'data:image/png;base64,' + data.png_base64;
                         }} else if (data.type === 'input_ack') {{
                             appendLog('[INPUT #' + data.seq + '] ' + data.event);
                         }} else if (data.type === 'upstream_pdu') {{
@@ -58,14 +68,39 @@ pub fn RdpDesktopPage(asset_id: String, account_id: String) -> Element {
                     }} catch (e) {{}}
                 }};
                 ws.onclose = () => {{ if (statusEl) statusEl.textContent = 'RDP 会话已断开'; }};
-                canvas.addEventListener('mousedown', (e) => {{
+                function sendMouse(e, down) {{
                     if (ws.readyState !== 1) return;
                     const rect = canvas.getBoundingClientRect();
-                    ws.send(JSON.stringify({{ type: 'mouse_click', x: Math.round(e.clientX - rect.left), y: Math.round(e.clientY - rect.top), button: e.button, down: true }}));
+                    const scaleX = canvas.width / Math.max(rect.width, 1);
+                    const scaleY = canvas.height / Math.max(rect.height, 1);
+                    ws.send(JSON.stringify({{
+                        type: 'mouse_click',
+                        x: Math.round((e.clientX - rect.left) * scaleX),
+                        y: Math.round((e.clientY - rect.top) * scaleY),
+                        button: e.button,
+                        down: down
+                    }}));
+                }}
+                canvas.addEventListener('mousedown', (e) => sendMouse(e, true));
+                canvas.addEventListener('mouseup', (e) => sendMouse(e, false));
+                canvas.addEventListener('mousemove', (e) => {{
+                    if (ws.readyState !== 1) return;
+                    const rect = canvas.getBoundingClientRect();
+                    const scaleX = canvas.width / Math.max(rect.width, 1);
+                    const scaleY = canvas.height / Math.max(rect.height, 1);
+                    ws.send(JSON.stringify({{
+                        type: 'mouse_move',
+                        x: Math.round((e.clientX - rect.left) * scaleX),
+                        y: Math.round((e.clientY - rect.top) * scaleY)
+                    }}));
                 }});
                 window.addEventListener('keydown', (e) => {{
                     if (ws.readyState !== 1) return;
                     ws.send(JSON.stringify({{ type: 'key_event', code: e.code, down: true }}));
+                }});
+                window.addEventListener('keyup', (e) => {{
+                    if (ws.readyState !== 1) return;
+                    ws.send(JSON.stringify({{ type: 'key_event', code: e.code, down: false }}));
                 }});
             }})();"#
         );

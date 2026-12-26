@@ -186,6 +186,10 @@ pub fn router() -> Router<AppState> {
             "/audit/recordings/{session_id}/stream",
             get(audit::stream_recording),
         )
+        .route(
+            "/audit/recordings/{session_id}/rdp-frames",
+            get(audit::get_rdp_recording_frames),
+        )
         // Zero-disk Streaming Web SFTP
         .route("/sftp/{asset_id}/{account_id}/ls", get(sftp::list_dir))
         .route(

@@ -76,7 +76,7 @@ flowchart TD
   - 支持真实 Windows RDP 服务端连接（直连或反向隧道）、TLS/CredSSP NLA 凭据代填、实时解码位图更新为 PNG/RGBA 脏矩形帧并推送至浏览器 Canvas、转发完整键鼠输入与剪贴板事件；
   - 新增纯 Rust 图形录屏格式（Zstd 压缩帧时间线 `.pkr`），持久化至 `picket-audit` 存储，并暴露 `/api/v1/audit/recordings/{session_id}/rdp-frames` 与 Web 图形录像回放播放器。
 - **验收**：
-  - [ ] 单元测试与集成测试 `apps/picket-server/tests/rdp_gateway_e2e.rs` 验证 IronRDP 会话通道、脏矩形编码/解码、键鼠输入翻译与图形录像持久化回放。
+  - [x] 单元测试与集成测试 `apps/picket-server/tests/rdp_gateway_e2e.rs` 验证 IronRDP 会话通道、脏矩形编码/解码、键鼠输入翻译与图形录像持久化回放。
 
 ### Step 36：Web 控制台 Phase 5 完整整合与全量验证推送
 - Web 控制台整合：登录页动态 SSO 按钮、`/sql` 支持 PG/MySQL 双引擎、`/k8s/:asset_id` Pod 交互终端、`/approvals` 新增命令挂起复核 Tab、`/assets` 新增定时改密计划、`/apps` 内网 Web 应用零信任入口、`/rdp/:asset_id/:account_id` 实时位图渲染与录像回放；

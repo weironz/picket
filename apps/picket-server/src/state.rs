@@ -240,6 +240,7 @@ impl AppState {
             vault: self.vault.clone(),
             policy: self.policy_evaluator.clone(),
             tunnel_registry: self.tunnel_registry.clone(),
+            recording_store: self.recording_store.clone(),
         }
     }
 }

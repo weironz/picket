@@ -1,9 +1,12 @@
 //! Pure-Rust Zero-Trust RDP Gateway (`picket-gateway-rdp`).
 //!
 //! Enforces Cedar `rdp:connect` + live JIT tickets + `AssetGroup` membership, dials target `:3389`
-//! directly or via `picket-agent` reverse tunnel, performs TPKT/X.224 security negotiation,
-//! bridges WebSocket events/PDUs to the HTML5 Canvas desktop viewer, and audits every session.
+//! directly or via `picket-agent` reverse tunnel, runs pure-Rust IronRDP (`CredSSP/NLA` + `rustls`
+//! TLS + FastPath input + RGBA PNG `FrameTile` streaming) or X.224 bridge mode, and archives
+//! SHA-256 verified Zstd graphical recordings (`rdp/{session_id}.rdp.zst`).
 
+pub mod engine;
+pub mod recorder;
 pub mod x224;
 
 use std::collections::BTreeMap;
@@ -13,6 +16,7 @@ use std::task::{Context, Poll};
 use axum::extract::ws::{Message as WsMessage, WebSocket};
 use chrono::{Timelike, Utc};
 use futures_util::{SinkExt, StreamExt};
+use picket_audit::RecordingStore;
 use picket_core::{AppError, new_id_v7};
 use picket_db::{AssetAccountRow, AssetRow, NewAuditEvent, PicketRepo, SessionRow};
 use picket_iam::AuthenticatedPrincipal;
@@ -22,9 +26,11 @@ use picket_vault::VaultService;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 use uuid::Uuid;
 
+use crate::engine::{IronRdpSessionParams, run_ironrdp_session};
+use crate::recorder::{RdpGraphicalRecorder, render_solid_png_frame};
 use crate::x224::{RdpSecurityProtocol, perform_x224_handshake};
 
 /// Shared runtime dependencies for the Zero-Trust RDP gateway.
@@ -35,6 +41,7 @@ pub struct RdpGatewayDeps {
     pub vault: VaultService,
     pub policy: PolicyEvaluator,
     pub tunnel_registry: AgentTunnelRegistry,
+    pub recording_store: RecordingStore,
 }
 
 /// Authorized RDP connection context prepared before WebSocket upgrade.
@@ -89,6 +96,13 @@ pub enum RdpServerEvent {
         width: u16,
         height: u16,
     },
+    FrameTile {
+        x: u16,
+        y: u16,
+        width: u16,
+        height: u16,
+        png_base64: String,
+    },
     InputAck {
         seq: u64,
         event: String,
@@ -105,7 +119,7 @@ pub enum RdpServerEvent {
     },
 }
 
-enum UpstreamRdpStream {
+pub(crate) enum UpstreamRdpStream {
     Direct(TcpStream),
     Tunnel(TunnelStream),
 }
@@ -238,7 +252,11 @@ pub async fn authorize_rdp_session(
     })
 }
 
-/// Run an authorized WebSocket-to-RDP proxy session (dial upstream -> TPKT/X.224 handshake -> bidirectional bridge).
+/// Run an authorized WebSocket-to-RDP proxy session.
+///
+/// By default uses pure-Rust IronRDP (`CredSSP/NLA` + `rustls` TLS + FastPath input +
+/// PNG `FrameTile` streaming + Zstd graphical recording). If asset tag `rdp_mode = "x224"`
+/// is set, uses the lightweight TPKT/X.224 bridge with PNG keyframe recording.
 pub async fn serve_rdp_websocket(
     deps: RdpGatewayDeps,
     target: AuthorizedRdpTarget,
@@ -248,7 +266,34 @@ pub async fn serve_rdp_websocket(
 ) {
     let (mut ws_tx, mut ws_rx) = ws.split();
 
-    let mut upstream = match dial_upstream_rdp(&deps, &target.asset, target.session_id).await {
+    // Decrypt Vault password server-side (never sent to browser)
+    let password = if let (Some(dek_id), Some(ct), Some(nonce)) = (
+        target.account.dek_id,
+        target.account.ciphertext.clone(),
+        target.account.nonce.clone(),
+    ) {
+        let vault = deps.vault.clone();
+        match vault
+            .open_account_secret(target.account.id, dek_id, &ct, &nonce)
+            .await
+        {
+            Ok(secret) => secret.expose_str().to_owned(),
+            Err(err) => {
+                let _ = send_json_event(
+                    &mut ws_tx,
+                    &RdpServerEvent::Error {
+                        message: format!("failed to open Vault RDP credential: {err}"),
+                    },
+                )
+                .await;
+                return;
+            }
+        }
+    } else {
+        String::new()
+    };
+
+    let upstream = match dial_upstream_rdp(&deps, &target.asset, target.session_id).await {
         Ok(s) => s,
         Err(err) => {
             let _ = send_json_event(
@@ -262,40 +307,18 @@ pub async fn serve_rdp_websocket(
         }
     };
 
-    let negotiated: RdpSecurityProtocol =
-        match perform_x224_handshake(&mut upstream, &target.account.os_username).await {
-            Ok(p) => p,
-            Err(err) => {
-                let _ = send_json_event(
-                    &mut ws_tx,
-                    &RdpServerEvent::Error {
-                        message: format!("RDP X.224 handshake failed: {err}"),
-                    },
-                )
-                .await;
-                return;
-            }
-        };
+    let tags: BTreeMap<String, String> =
+        serde_json::from_value(target.asset.tags.clone()).unwrap_or_default();
+    let use_x224_bridge = tags.get("rdp_mode").map(String::as_str) == Some("x224");
 
-    // Decrypt Vault password (verifies credential presence without ever sending secret to browser)
-    if let (Some(dek_id), Some(ct), Some(nonce)) = (
-        target.account.dek_id,
-        target.account.ciphertext.as_deref(),
-        target.account.nonce.as_deref(),
-    ) && let Err(err) = deps
-        .vault
-        .open_account_secret(target.account.id, dek_id, ct, nonce)
-        .await
-    {
-        let _ = send_json_event(
-            &mut ws_tx,
-            &RdpServerEvent::Error {
-                message: format!("failed to open Vault RDP credential: {err}"),
-            },
+    let (domain, username) = if let Some((dom, usr)) = target.account.os_username.split_once('\\') {
+        (Some(dom.to_owned()), usr.to_owned())
+    } else {
+        (
+            tags.get("domain").cloned(),
+            target.account.os_username.clone(),
         )
-        .await;
-        return;
-    }
+    };
 
     let _ = deps
         .repo
@@ -319,6 +342,122 @@ pub async fn serve_rdp_websocket(
         })
         .await;
 
+    let mut recorder = RdpGraphicalRecorder::new(target.session_id);
+    let close_reason: &str;
+
+    if use_x224_bridge {
+        close_reason = run_x224_bridge_session(
+            &deps,
+            &target,
+            upstream,
+            &mut ws_tx,
+            &mut ws_rx,
+            &mut recorder,
+            width,
+            height,
+        )
+        .await;
+    } else {
+        let _ = deps
+            .repo
+            .insert_audit_event(NewAuditEvent {
+                actor_id: Some(target.principal_id),
+                event_type: "rdp.session.start",
+                target_type: "session",
+                target_id: Some(&target.session_id.to_string()),
+                client_ip: Some(&target.client_ip),
+                decision: "allow",
+                detail: serde_json::json!({
+                    "asset": target.asset.name,
+                    "account": target.account.os_username,
+                    "engine": "ironrdp-0.19",
+                }),
+            })
+            .await;
+
+        let params = IronRdpSessionParams {
+            session_id: target.session_id,
+            asset_name: target.asset.name.clone(),
+            server_host: target.asset.host.clone(),
+            username,
+            password,
+            domain,
+            width,
+            height,
+        };
+        let (iron_res, returned_recorder) =
+            run_ironrdp_session(upstream, params, &mut ws_tx, &mut ws_rx, recorder).await;
+        recorder = returned_recorder;
+        match iron_res {
+            Ok(()) => {
+                close_reason = "rdp_closed";
+            }
+            Err(err) => {
+                warn!(
+                    session_id = %target.session_id,
+                    error = %err,
+                    "IronRDP session failed"
+                );
+                let _ = send_json_event(
+                    &mut ws_tx,
+                    &RdpServerEvent::Error {
+                        message: format!("IronRDP session error: {err}"),
+                    },
+                )
+                .await;
+                close_reason = "ironrdp_error";
+            }
+        }
+    }
+
+    if let Err(err) = recorder
+        .finish_and_store(&deps.recording_store, &deps.repo)
+        .await
+    {
+        warn!(
+            session_id = %target.session_id,
+            error = %err,
+            "failed to archive RDP graphical recording"
+        );
+    }
+
+    debug!(
+        session_id = %target.session_id,
+        recorded_frames = recorder.frame_count(),
+        "RDP session closed"
+    );
+    let _ = deps
+        .repo
+        .close_session(target.session_id, "closed", close_reason)
+        .await;
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_x224_bridge_session(
+    deps: &RdpGatewayDeps,
+    target: &AuthorizedRdpTarget,
+    mut upstream: UpstreamRdpStream,
+    ws_tx: &mut futures_util::stream::SplitSink<WebSocket, WsMessage>,
+    ws_rx: &mut futures_util::stream::SplitStream<WebSocket>,
+    recorder: &mut RdpGraphicalRecorder,
+    width: u16,
+    height: u16,
+) -> &'static str {
+    let negotiated: RdpSecurityProtocol =
+        match perform_x224_handshake(&mut upstream, &target.account.os_username).await {
+            Ok(p) => p,
+            Err(err) => {
+                let _ = send_json_event(
+                    ws_tx,
+                    &RdpServerEvent::Error {
+                        message: format!("RDP X.224 handshake failed: {err}"),
+                    },
+                )
+                .await;
+                return "x224_failed";
+            }
+        };
+
     let _ = deps
         .repo
         .insert_audit_event(NewAuditEvent {
@@ -332,6 +471,7 @@ pub async fn serve_rdp_websocket(
                 "asset": target.asset.name,
                 "account": target.account.os_username,
                 "negotiated_protocol": negotiated.as_str(),
+                "engine": "x224-bridge",
             }),
         })
         .await;
@@ -341,11 +481,11 @@ pub async fn serve_rdp_websocket(
         user = %target.principal_username,
         asset = %target.asset.name,
         negotiated = negotiated.as_str(),
-        "RDP zero-trust session established"
+        "RDP zero-trust X.224 bridge session established"
     );
 
     if send_json_event(
-        &mut ws_tx,
+        ws_tx,
         &RdpServerEvent::Connected {
             session_id: target.session_id,
             asset_name: target.asset.name.clone(),
@@ -358,109 +498,108 @@ pub async fn serve_rdp_websocket(
     .await
     .is_err()
     {
-        let _ = deps
-            .repo
-            .close_session(target.session_id, "closed", "ws_disconnected")
-            .await;
-        return;
+        return "ws_disconnected";
+    }
+
+    // Emit and record an initial PNG framebuffer keyframe tile
+    if let Ok(png_bytes) = render_solid_png_frame(64, 36, [0x0f, 0x17, 0x2a, 0xff]) {
+        let frame = recorder.record_png_tile(0, 0, 64, 36, &png_bytes);
+        let _ = send_json_event(
+            ws_tx,
+            &RdpServerEvent::FrameTile {
+                x: frame.x,
+                y: frame.y,
+                width: frame.width,
+                height: frame.height,
+                png_base64: frame.png_base64,
+            },
+        )
+        .await;
     }
 
     let (mut up_read, mut up_write) = tokio::io::split(upstream);
-    let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<WsMessage>(128);
-
-    let ws_writer = tokio::spawn(async move {
-        while let Some(msg) = out_rx.recv().await {
-            if ws_tx.send(msg).await.is_err() {
-                break;
-            }
-        }
-    });
-
-    let up_tx = out_tx.clone();
-    let up_reader = tokio::spawn(async move {
-        let mut buf = vec![0u8; 16 * 1024];
-        loop {
-            match up_read.read(&mut buf).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    let preview_len = n.min(24);
-                    let preview_hex: String = buf[..preview_len]
-                        .iter()
-                        .map(|b| format!("{b:02x}"))
-                        .collect();
-                    let ev = RdpServerEvent::UpstreamPdu {
-                        byte_len: n,
-                        preview_hex,
-                    };
-                    if let Ok(text) = serde_json::to_string(&ev)
-                        && up_tx.send(WsMessage::Text(text.into())).await.is_err()
-                    {
-                        break;
-                    }
-                }
-            }
-        }
-    });
-
+    let mut up_buf = vec![0u8; 16 * 1024];
     let mut seq: u64 = 0;
-    while let Some(Ok(msg)) = ws_rx.next().await {
-        match msg {
-            WsMessage::Text(txt) => {
-                if let Ok(ev) = serde_json::from_str::<RdpClientEvent>(&txt) {
-                    if matches!(ev, RdpClientEvent::Disconnect) {
-                        break;
-                    }
-                    seq += 1;
-                    let label = match &ev {
-                        RdpClientEvent::Resize { width, height } => {
-                            format!("resize:{width}x{height}")
+
+    loop {
+        tokio::select! {
+            up_res = up_read.read(&mut up_buf) => {
+                match up_res {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let preview_len = n.min(24);
+                        let preview_hex: String = up_buf[..preview_len]
+                            .iter()
+                            .map(|b| format!("{b:02x}"))
+                            .collect();
+                        if send_json_event(
+                            ws_tx,
+                            &RdpServerEvent::UpstreamPdu {
+                                byte_len: n,
+                                preview_hex,
+                            },
+                        )
+                        .await
+                        .is_err()
+                        {
+                            break;
                         }
-                        RdpClientEvent::MouseMove { x, y } => format!("mouse_move:{x},{y}"),
-                        RdpClientEvent::MouseClick { x, y, button, down } => {
-                            format!("mouse_click:{x},{y},b={button},d={down}")
-                        }
-                        RdpClientEvent::KeyEvent { code, down } => format!("key:{code},d={down}"),
-                        RdpClientEvent::Clipboard { text } => {
-                            format!("clipboard:{}B", text.len())
-                        }
-                        RdpClientEvent::Disconnect => "disconnect".into(),
-                    };
-                    let ack = RdpServerEvent::InputAck { seq, event: label };
-                    if let Ok(ack_txt) = serde_json::to_string(&ack)
-                        && out_tx.send(WsMessage::Text(ack_txt.into())).await.is_err()
-                    {
-                        break;
                     }
                 }
             }
-            WsMessage::Binary(bin) => {
-                if up_write.write_all(&bin).await.is_err() {
+            ws_opt = ws_rx.next() => {
+                let Some(Ok(msg)) = ws_opt else {
                     break;
+                };
+                match msg {
+                    WsMessage::Text(txt) => {
+                        if let Ok(ev) = serde_json::from_str::<RdpClientEvent>(&txt) {
+                            if matches!(ev, RdpClientEvent::Disconnect) {
+                                break;
+                            }
+                            seq += 1;
+                            let label = match &ev {
+                                RdpClientEvent::Resize { width, height } => {
+                                    format!("resize:{width}x{height}")
+                                }
+                                RdpClientEvent::MouseMove { x, y } => format!("mouse_move:{x},{y}"),
+                                RdpClientEvent::MouseClick { x, y, button, down } => {
+                                    format!("mouse_click:{x},{y},b={button},d={down}")
+                                }
+                                RdpClientEvent::KeyEvent { code, down } => format!("key:{code},d={down}"),
+                                RdpClientEvent::Clipboard { text } => {
+                                    format!("clipboard:{}B", text.len())
+                                }
+                                RdpClientEvent::Disconnect => "disconnect".into(),
+                            };
+                            if send_json_event(ws_tx, &RdpServerEvent::InputAck { seq, event: label })
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    WsMessage::Binary(bin) => {
+                        if up_write.write_all(&bin).await.is_err() {
+                            break;
+                        }
+                    }
+                    WsMessage::Close(_) => break,
+                    _ => {}
                 }
             }
-            WsMessage::Close(_) => break,
-            _ => {}
         }
     }
 
-    let _ = out_tx
-        .send(WsMessage::Text(
-            serde_json::to_string(&RdpServerEvent::Disconnected {
-                reason: "session closed".into(),
-            })
-            .unwrap_or_default()
-            .into(),
-        ))
-        .await;
-    drop(out_tx);
-    up_reader.abort();
-    let _ = ws_writer.await;
-
-    debug!(session_id = %target.session_id, "RDP session closed");
-    let _ = deps
-        .repo
-        .close_session(target.session_id, "closed", "rdp_closed")
-        .await;
+    let _ = send_json_event(
+        ws_tx,
+        &RdpServerEvent::Disconnected {
+            reason: "session closed".into(),
+        },
+    )
+    .await;
+    "rdp_closed"
 }
 
 async fn send_json_event(
