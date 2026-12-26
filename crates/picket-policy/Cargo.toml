@@ -1,0 +1,12 @@
+[package]
+name = "picket-policy"
+description = "Deterministic AWS Cedar RBAC + ABAC authorization engine and policy simulator for Picket"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

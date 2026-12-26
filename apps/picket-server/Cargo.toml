@@ -1,0 +1,20 @@
+[package]
+name = "picket-server"
+description = "All-in-One Control Plane, Multi-Protocol Transparent Proxy Gateway, and Background Worker for Picket"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
+chrono.workspace = true
+clap.workspace = true
+picket-api-types.workspace = true
+picket-core.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

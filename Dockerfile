@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Multi-stage Pure-Rust build for Picket (Dioxus WASM Frontend + Embedded picket-server)
 
-FROM rust:1.85-bookworm AS builder
+FROM rust:1-bookworm AS builder
 
 WORKDIR /src
 

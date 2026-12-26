@@ -1,0 +1,67 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/picket-api-types",
+    "crates/picket-core",
+    "crates/picket-db",
+    "crates/picket-vault",
+    "crates/picket-ca",
+    "crates/picket-iam",
+    "crates/picket-policy",
+    "crates/picket-audit",
+    "crates/picket-gateway-ssh",
+    "crates/picket-mcp",
+    "crates/picket-ai",
+    "apps/picket-web",
+    "apps/picket-server",
+    "apps/picket-agent",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/weironz/picket"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[workspace.dependencies]
+# Internal workspace crates actively linked in Step 0
+picket-api-types = { path = "crates/picket-api-types" }
+picket-core = { path = "crates/picket-core" }
+
+# Serialization, time & identifiers
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+uuid = { version = "1.30", features = ["serde"] }
+thiserror = "2.0"
+
+# Async runtime, HTTP & CLI
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "io-util", "signal", "sync", "time"] }
+axum = { version = "0.8", features = ["json", "ws", "macros"] }
+clap = { version = "4.6", features = ["derive", "env"] }
+
+# Security & secret hygiene
+secrecy = "0.10"
+zeroize = { version = "1.9", features = ["derive"] }
+
+# Observability
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+
+# Web UI (Dioxus 0.7 stable)
+dioxus = { version = "0.7.10", features = ["router"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

@@ -1,0 +1,12 @@
+[package]
+name = "picket-ai"
+description = "Phase 2/3 opt-in AI governance helpers: secret scrubber, NL-to-Cedar drafter, and async session risk summarizer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

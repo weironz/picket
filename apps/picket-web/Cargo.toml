@@ -1,0 +1,18 @@
+[package]
+name = "picket-web"
+description = "Dioxus 0.7 Web Console and Multi-Tab Zero-Trust PAM Workspace for Picket"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["web"]
+web = ["dioxus/web"]
+
+[dependencies]
+dioxus.workspace = true
+picket-api-types.workspace = true

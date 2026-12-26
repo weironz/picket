@@ -1,0 +1,13 @@
+[package]
+name = "picket-db"
+description = "PostgreSQL repositories, PgListener control event bus, UNLOGGED ticket store, and SKIP LOCKED job queue"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+picket-core.workspace = true

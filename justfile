@@ -107,7 +107,7 @@ fmt:
 check:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets -- -D warnings
-    cargo check --target wasm32-unknown-unknown -p picket-api-types
+    cargo check --target wasm32-unknown-unknown -p picket-api-types -p picket-web
     cargo deny check
 
 # Run unit and integration test suites
