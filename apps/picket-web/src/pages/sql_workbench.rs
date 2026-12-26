@@ -21,18 +21,21 @@ pub fn SqlWorkbenchPage() -> Element {
         spawn(async move {
             match api_client::list_assets().await {
                 Ok(list) => {
-                    let pg_list: Vec<AssetDto> = list
+                    let db_list: Vec<AssetDto> = list
                         .into_iter()
-                        .filter(|a| a.protocol == AssetProtocol::Postgres)
+                        .filter(|a| {
+                            a.protocol == AssetProtocol::Postgres
+                                || a.protocol == AssetProtocol::Mysql
+                        })
                         .collect();
-                    if let Some(first) = pg_list.first() {
+                    if let Some(first) = db_list.first() {
                         selected_asset_id.set(Some(first.id));
                         if let Some(acc) = first.accounts.first() {
                             selected_account_id.set(Some(acc.id));
                             database.set(acc.os_username.clone());
                         }
                     }
-                    assets.set(pg_list);
+                    assets.set(db_list);
                 }
                 Err(e) => ctx.show_error(format!("加载数据库资产失败：{}", e.message)),
             }
@@ -50,15 +53,15 @@ pub fn SqlWorkbenchPage() -> Element {
             div { class: "pk-page",
                 div { class: "pk-page-header",
                     div {
-                        h1 { class: "pk-page-title", "Web SQL 零信任查询工作台" }
-                        p { class: "pk-page-desc", "经 Cedar db:query + JIT 鉴权与 SqlRiskGuard 实时拦截，Vault 自动代填数据库密码，查询结果自动经 picket-ai 敏感脱敏（上限 200 行）并全量审计。" }
+                        h1 { class: "pk-page-title", "Web SQL 零信任查询工作台 (PostgreSQL / MySQL)" }
+                        p { class: "pk-page-desc", "经 Cedar db:query + JIT 鉴权与 SqlRiskGuard SQL AST 语义拦截，Vault 自动代填数据库密码，查询结果经 picket-ai 自动敏感脱敏（上限 200 行）并全量审计。" }
                     }
                 }
 
                 div { class: "pk-card", style: "margin-bottom: 18px;",
                     div { class: "pk-grid-2",
                         div { class: "pk-field",
-                            label { class: "pk-label", "PostgreSQL 数据库资产" }
+                            label { class: "pk-label", "数据库资产（PostgreSQL / MySQL）" }
                             select {
                                 class: "pk-select",
                                 onchange: move |e| {
@@ -73,12 +76,12 @@ pub fn SqlWorkbenchPage() -> Element {
                                         }
                                     }
                                 },
-                                option { value: "", "-- 请选择 PostgreSQL 资产 --" }
+                                option { value: "", "-- 请选择 PostgreSQL / MySQL 资产 --" }
                                 for a in assets.read().iter() {
                                     option {
                                         value: "{a.id}",
                                         selected: *selected_asset_id.read() == Some(a.id),
-                                        "{a.name} ({a.host}:{a.port} · {a.env.as_str()})"
+                                        "[{a.protocol.as_str()}] {a.name} ({a.host}:{a.port} · {a.env.as_str()})"
                                     }
                                 }
                             }

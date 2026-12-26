@@ -24,9 +24,11 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use uuid::Uuid;
 
-pub use mysql_proxy::serve_mysql_proxy;
-pub use pg_proxy::serve_postgres_proxy;
-pub use sql_guard::{SqlGuardDecision, SqlRiskGuard};
+pub use mysql_proxy::{
+    MysqlQueryResult, execute_mysql_query, scrub_mysql_text_row_packet, serve_mysql_proxy,
+};
+pub use pg_proxy::{scrub_pg_data_row_packet, serve_postgres_proxy};
+pub use sql_guard::{SqlGuardDecision, SqlRiskGuard, inspect_sql_ast};
 
 /// Shared runtime dependencies for PostgreSQL and MySQL transparent proxy listeners.
 #[derive(Clone)]
@@ -76,7 +78,7 @@ impl CompoundDbLogin {
 }
 
 /// Unified upstream transport supporting both direct TCP and `picket-agent` reverse-tunnel streams.
-pub(crate) enum UpstreamDbStream {
+pub enum UpstreamDbStream {
     Direct(TcpStream),
     Tunnel(TunnelStream),
 }
@@ -121,16 +123,16 @@ impl AsyncWrite for UpstreamDbStream {
     }
 }
 
-pub(crate) async fn dial_upstream_db(
-    deps: &DbGatewayDeps,
+/// Dial an upstream database endpoint via direct TCP or an online `picket-agent` reverse tunnel.
+pub async fn dial_upstream_db_target(
+    tunnel_registry: &AgentTunnelRegistry,
     asset: &AssetRow,
     session_id: Uuid,
 ) -> Result<UpstreamDbStream, AppError> {
     let port = u16::try_from(asset.port)
         .map_err(|_| AppError::Config(format!("invalid asset port: {}", asset.port)))?;
     if let Some(agent_id) = asset.agent_id {
-        let stream = deps
-            .tunnel_registry
+        let stream = tunnel_registry
             .open_tcp_stream(agent_id, &asset.host, port, session_id)
             .await?;
         Ok(UpstreamDbStream::Tunnel(stream))
@@ -146,6 +148,14 @@ pub(crate) async fn dial_upstream_db(
         let _ = tcp.set_nodelay(true);
         Ok(UpstreamDbStream::Direct(tcp))
     }
+}
+
+pub(crate) async fn dial_upstream_db(
+    deps: &DbGatewayDeps,
+    asset: &AssetRow,
+    session_id: Uuid,
+) -> Result<UpstreamDbStream, AppError> {
+    dial_upstream_db_target(&deps.tunnel_registry, asset, session_id).await
 }
 
 pub(crate) async fn authorize_db_session(

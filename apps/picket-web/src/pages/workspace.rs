@@ -179,6 +179,11 @@ pub fn WorkspacePage() -> Element {
                                                                     },
                                                                     "复制 kubeconfig"
                                                                 }
+                                                                Link {
+                                                                    to: crate::router::Route::K8sTerminal { asset_id: aid.to_string() },
+                                                                    class: "pk-btn pk-btn-sm",
+                                                                    "Pod 终端"
+                                                                }
                                                             }
                                                         }
                                                     } else if proto == picket_api_types::AssetProtocol::Rdp {
@@ -197,12 +202,10 @@ pub fn WorkspacePage() -> Element {
                                                             }
                                                         }
                                                     } else if proto == picket_api_types::AssetProtocol::Postgres || proto == picket_api_types::AssetProtocol::Mysql {
-                                                        if proto == picket_api_types::AssetProtocol::Postgres {
-                                                            Link {
-                                                                to: crate::router::Route::SqlWorkbench {},
-                                                                class: "pk-btn pk-btn-primary pk-btn-sm",
-                                                                "Web SQL"
-                                                            }
+                                                        Link {
+                                                            to: crate::router::Route::SqlWorkbench {},
+                                                            class: "pk-btn pk-btn-primary pk-btn-sm",
+                                                            "Web SQL"
                                                         }
                                                         for acc in asset.accounts.iter() {
                                                             {

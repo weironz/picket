@@ -115,6 +115,7 @@ cedar-policy = "4.16"
 moka = { version = "0.12", features = ["future"] }
 vte = "0.15"
 regex = "1.13"
+sqlparser = "0.55"
 zstd = "0.14"
 bytes = "1.12"
 object_store = { version = "0.12", features = ["aws"] }

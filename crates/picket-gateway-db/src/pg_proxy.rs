@@ -274,15 +274,19 @@ async fn handle_pg_client(
     });
 
     let up_to_client_task = tokio::spawn(async move {
-        let mut buf = vec![0u8; 32 * 1024];
-        loop {
-            match up_read.read(&mut buf).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if tx_up_to_client.send(buf[..n].to_vec()).await.is_err() {
-                        break;
-                    }
-                }
+        while let Ok((tag, payload)) = read_pg_message(&mut up_read).await {
+            let final_payload = if tag == b'D' {
+                scrub_pg_data_row_packet(&payload)
+            } else {
+                payload
+            };
+            let mut framed = Vec::with_capacity(5 + final_payload.len());
+            framed.push(tag);
+            let len = i32::try_from(final_payload.len() + 4).unwrap_or(4);
+            framed.extend_from_slice(&len.to_be_bytes());
+            framed.extend_from_slice(&final_payload);
+            if tx_up_to_client.send(framed).await.is_err() {
+                break;
             }
         }
     });
@@ -835,4 +839,74 @@ fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32]
         }
     }
     out
+}
+
+/// Scrub sensitive tokens (`sk-...`, `AKIA...`, `PGPASSWORD=...`, etc.) inside a PostgreSQL v3
+/// `DataRow` (`'D'`) payload while preserving exact binary framing and NULL (`-1`) sentinels.
+#[must_use]
+pub fn scrub_pg_data_row_packet(payload: &[u8]) -> Vec<u8> {
+    if payload.len() < 2 {
+        return payload.to_vec();
+    }
+    let col_count = usize::from(u16::from_be_bytes([payload[0], payload[1]]));
+    let mut pos = 2usize;
+    let mut out = Vec::with_capacity(payload.len());
+    out.extend_from_slice(&payload[..2]);
+
+    for _ in 0..col_count {
+        if pos + 4 > payload.len() {
+            return payload.to_vec();
+        }
+        let cell_len = i32::from_be_bytes([
+            payload[pos],
+            payload[pos + 1],
+            payload[pos + 2],
+            payload[pos + 3],
+        ]);
+        pos += 4;
+        if cell_len < 0 {
+            out.extend_from_slice(&cell_len.to_be_bytes());
+            continue;
+        }
+        let ulen = usize::try_from(cell_len).unwrap_or(0);
+        if pos + ulen > payload.len() {
+            return payload.to_vec();
+        }
+        let cell = &payload[pos..pos + ulen];
+        pos += ulen;
+        if let Ok(text) = std::str::from_utf8(cell) {
+            let scrubbed = picket_ai::scrub_sensitive_tokens(text);
+            let new_len = i32::try_from(scrubbed.len()).unwrap_or(0);
+            out.extend_from_slice(&new_len.to_be_bytes());
+            out.extend_from_slice(scrubbed.as_bytes());
+        } else {
+            out.extend_from_slice(&cell_len.to_be_bytes());
+            out.extend_from_slice(cell);
+        }
+    }
+    if pos != payload.len() {
+        return payload.to_vec();
+    }
+    out
+}
+
+#[cfg(test)]
+mod scrub_tests {
+    use super::*;
+
+    #[test]
+    fn pg_data_row_scrubber_redacts_secrets_and_preserves_nulls() {
+        let mut row = Vec::new();
+        row.extend_from_slice(&2u16.to_be_bytes());
+        let val = b"PGPASSWORD=TopSecret99";
+        row.extend_from_slice(&i32::try_from(val.len()).expect("len").to_be_bytes());
+        row.extend_from_slice(val);
+        row.extend_from_slice(&(-1i32).to_be_bytes());
+
+        let scrubbed = scrub_pg_data_row_packet(&row);
+        let text = String::from_utf8_lossy(&scrubbed);
+        assert!(text.contains("[REDACTED]"));
+        assert!(!text.contains("TopSecret99"));
+        assert_eq!(&scrubbed[scrubbed.len() - 4..], &(-1i32).to_be_bytes());
+    }
 }

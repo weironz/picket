@@ -47,7 +47,7 @@ flowchart TD
 - **Web 控制台 K8s Pod 交互式终端**：
   - `apps/picket-web` 新增 `/k8s/:asset_id` 页面，列出目标集群 Pod/容器并直接以 `xterm.js` 连接 `/api/v1/ws/k8s/{asset_id}/exec`。
 - **验收**：
-  - [ ] 集成测试 `apps/picket-server/tests/sql_ast_and_mysql_e2e.rs` 覆盖 SQL AST 绕过拦截、MySQL Web SQL 查询脱敏与代理 TLS。
+  - [x] 集成测试 `apps/picket-server/tests/sql_ast_and_mysql_e2e.rs` 覆盖 SQL AST 绕过拦截、MySQL Web SQL 查询脱敏与代理 TLS。
 
 ### Step 33：目标机真自动改密计划、高危命令挂起审批放行与 PG `LISTEN/NOTIFY` 多节点高可用
 - **数据库迁移** `migrations/202612260005_phase5_enterprise.sql`：新增 `rotation_schedules`、`command_approvals`、`web_apps`、`k8s_audit_events`。

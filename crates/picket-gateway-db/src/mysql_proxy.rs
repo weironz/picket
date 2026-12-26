@@ -1,12 +1,15 @@
 use std::net::SocketAddr;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use std::time::Instant;
 
 use chrono::Utc;
 use picket_core::{AppError, new_id_v7};
 use picket_db::SessionRow;
 use sha1::{Digest as _, Sha1};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
+use tokio_rustls::TlsAcceptor;
 use tracing::{debug, info, warn};
 
 use crate::sql_guard::SqlRiskGuard;
@@ -16,6 +19,53 @@ use crate::{
 
 const COM_QUIT: u8 = 0x01;
 const COM_QUERY: u8 = 0x03;
+const CLIENT_SSL: u32 = 0x0000_0800;
+
+/// Client-side MySQL transport supporting optional `CLIENT_SSL` -> `tokio-rustls` TLS upgrade.
+enum ClientMysqlStream {
+    Plain(TcpStream),
+    Tls(Box<tokio_rustls::server::TlsStream<TcpStream>>),
+}
+
+impl AsyncRead for ClientMysqlStream {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match &mut *self {
+            Self::Plain(s) => Pin::new(s).poll_read(cx, buf),
+            Self::Tls(s) => Pin::new(s).poll_read(cx, buf),
+        }
+    }
+}
+
+impl AsyncWrite for ClientMysqlStream {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        match &mut *self {
+            Self::Plain(s) => Pin::new(s).poll_write(cx, buf),
+            Self::Tls(s) => Pin::new(s).poll_write(cx, buf),
+        }
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        match &mut *self {
+            Self::Plain(s) => Pin::new(s).poll_flush(cx),
+            Self::Tls(s) => Pin::new(s).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        match &mut *self {
+            Self::Plain(s) => Pin::new(s).poll_shutdown(cx),
+            Self::Tls(s) => Pin::new(s).poll_shutdown(cx),
+        }
+    }
+}
 
 /// Run the MySQL v10 transparent wire-protocol proxy listener.
 pub async fn serve_mysql_proxy(bind: SocketAddr, deps: DbGatewayDeps) -> Result<(), AppError> {
@@ -46,18 +96,45 @@ pub async fn serve_mysql_proxy_on_listener(
 }
 
 async fn handle_mysql_client(
-    mut client: TcpStream,
+    mut raw_client: TcpStream,
     client_ip: &str,
     deps: DbGatewayDeps,
 ) -> Result<(), AppError> {
-    let _ = client.set_nodelay(true);
+    let _ = raw_client.set_nodelay(true);
 
-    // 1. Send MySQL v10 Greeting advertising `mysql_clear_password` so Picket can verify Argon2id password
-    let greeting = build_mysql_greeting("8.0.36-picket-proxy", 1);
-    write_mysql_packet(&mut client, 0, &greeting).await?;
+    // 1. Send MySQL v10 Greeting advertising `mysql_clear_password` (+ `CLIENT_SSL` when TLS configured)
+    let greeting =
+        build_mysql_greeting_with_tls("8.0.36-picket-proxy", 1, deps.tls_config.is_some());
+    write_mysql_packet(&mut raw_client, 0, &greeting).await?;
 
-    // 2. Read client HandshakeResponse41
-    let (seq, resp_payload) = read_mysql_packet(&mut client).await?;
+    // 2. Read initial client packet: either 32-byte SSLRequest (upgrade to TLS) or HandshakeResponse41
+    let (mut seq, mut resp_payload) = read_mysql_packet(&mut raw_client).await?;
+    let mut client = if resp_payload.len() == 32
+        && (u32::from_le_bytes([
+            resp_payload[0],
+            resp_payload[1],
+            resp_payload[2],
+            resp_payload[3],
+        ]) & CLIENT_SSL)
+            != 0
+    {
+        let tls_cfg = deps.tls_config.clone().ok_or_else(|| {
+            AppError::Protocol("MySQL client requested SSL but server TLS is not enabled".into())
+        })?;
+        let acceptor = TlsAcceptor::from(tls_cfg);
+        let tls_stream = acceptor
+            .accept(raw_client)
+            .await
+            .map_err(|e| AppError::Protocol(format!("MySQL client TLS handshake failed: {e}")))?;
+        let mut wrapped = ClientMysqlStream::Tls(Box::new(tls_stream));
+        let (next_seq, next_payload) = read_mysql_packet(&mut wrapped).await?;
+        seq = next_seq;
+        resp_payload = next_payload;
+        wrapped
+    } else {
+        ClientMysqlStream::Plain(raw_client)
+    };
+
     let (raw_user, client_password, client_db) = parse_handshake_response_41(&resp_payload)?;
 
     let login = match CompoundDbLogin::parse(&raw_user) {
@@ -203,15 +280,11 @@ async fn handle_mysql_client(
     });
 
     let up_to_client_task = tokio::spawn(async move {
-        let mut buf = vec![0u8; 32 * 1024];
-        loop {
-            match up_read.read(&mut buf).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if tx_up.send(buf[..n].to_vec()).await.is_err() {
-                        break;
-                    }
-                }
+        while let Ok((seq, payload)) = read_mysql_packet(&mut up_read).await {
+            let final_payload = scrub_mysql_text_row_packet(&payload);
+            let encoded = encode_mysql_packet(seq, &final_payload);
+            if tx_up.send(encoded).await.is_err() {
+                break;
             }
         }
     });
@@ -350,6 +423,10 @@ async fn write_mysql_err<W: AsyncWrite + Unpin>(
 }
 
 pub fn build_mysql_greeting(version: &str, conn_id: u32) -> Vec<u8> {
+    build_mysql_greeting_with_tls(version, conn_id, false)
+}
+
+pub fn build_mysql_greeting_with_tls(version: &str, conn_id: u32, advertise_ssl: bool) -> Vec<u8> {
     let mut p = Vec::new();
     p.push(10); // protocol v10
     p.extend_from_slice(version.as_bytes());
@@ -357,8 +434,11 @@ pub fn build_mysql_greeting(version: &str, conn_id: u32) -> Vec<u8> {
     p.extend_from_slice(&conn_id.to_le_bytes());
     p.extend_from_slice(b"12345678"); // auth-plugin-data part 1 (8 bytes)
     p.push(0); // filler
-    // capability flags lower 2 bytes: CLIENT_PROTOCOL_41 | CLIENT_SECURE_CONNECTION | CLIENT_CONNECT_WITH_DB | CLIENT_PLUGIN_AUTH
-    let cap_low: u16 = 0x0200 | 0x8000 | 0x0008;
+    // capability flags lower 2 bytes: CLIENT_PROTOCOL_41 | CLIENT_SECURE_CONNECTION | CLIENT_CONNECT_WITH_DB | (optional CLIENT_SSL)
+    let mut cap_low: u16 = 0x0200 | 0x8000 | 0x0008;
+    if advertise_ssl {
+        cap_low |= 0x0800; // CLIENT_SSL
+    }
     p.extend_from_slice(&cap_low.to_le_bytes());
     p.push(45); // utf8mb4
     p.extend_from_slice(&2u16.to_le_bytes()); // status flags
@@ -481,5 +561,225 @@ pub fn build_handshake_response_41(
         out.push(0);
     }
     out.extend_from_slice(b"mysql_native_password\0");
+    out
+}
+
+/// Structured result set returned by `execute_mysql_query`.
+#[derive(Debug, Clone)]
+pub struct MysqlQueryResult {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+    pub truncated: bool,
+}
+
+/// Execute a single MySQL `COM_QUERY` over any `AsyncRead + AsyncWrite` transport (direct TCP or reverse tunnel).
+pub async fn execute_mysql_query<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    username: &str,
+    password: &str,
+    database: Option<&str>,
+    sql: &str,
+    max_rows: usize,
+) -> Result<MysqlQueryResult, AppError> {
+    let (up_seq, up_greeting) = read_mysql_packet(stream).await?;
+    let scramble = extract_greeting_scramble(&up_greeting)?;
+    let auth_resp = mysql_native_password_scramble(password, &scramble);
+    let handshake = build_handshake_response_41(username, &auth_resp, database);
+    write_mysql_packet(stream, up_seq.wrapping_add(1), &handshake).await?;
+
+    let (_, auth_res) = read_mysql_packet(stream).await?;
+    if auth_res.first() == Some(&0xff) {
+        let msg = String::from_utf8_lossy(auth_res.get(9..).unwrap_or(&[])).to_string();
+        return Err(AppError::Unauthorized(format!(
+            "upstream MySQL authentication failed: {msg}"
+        )));
+    }
+
+    let mut q_pkt = Vec::with_capacity(1 + sql.len());
+    q_pkt.push(COM_QUERY);
+    q_pkt.extend_from_slice(sql.as_bytes());
+    write_mysql_packet(stream, 0, &q_pkt).await?;
+
+    let (_, first) = read_mysql_packet(stream).await?;
+    let Some(&lead) = first.first() else {
+        return Ok(MysqlQueryResult {
+            columns: Vec::new(),
+            rows: Vec::new(),
+            truncated: false,
+        });
+    };
+    if lead == 0xff {
+        let msg = String::from_utf8_lossy(first.get(9..).unwrap_or(&[])).to_string();
+        return Err(AppError::BadRequest(format!("MySQL query error: {msg}")));
+    }
+    if lead == 0x00 {
+        let _ = write_mysql_packet(stream, 0, &[COM_QUIT]).await;
+        return Ok(MysqlQueryResult {
+            columns: vec!["status".into()],
+            rows: vec![vec!["OK".into()]],
+            truncated: false,
+        });
+    }
+
+    let (col_count, _) = read_lenenc_int(&first, 0).unwrap_or((0, 1));
+    let mut columns = Vec::with_capacity(col_count);
+    for _ in 0..col_count {
+        let (_, col_pkt) = read_mysql_packet(stream).await?;
+        columns.push(parse_mysql_col_name(&col_pkt));
+    }
+    // Read EOF packet after column definitions
+    let _ = read_mysql_packet(stream).await?;
+
+    let mut rows = Vec::new();
+    let mut truncated = false;
+    loop {
+        let (_, pkt) = read_mysql_packet(stream).await?;
+        if pkt.first() == Some(&0xfe) && pkt.len() < 9 {
+            break;
+        }
+        if pkt.first() == Some(&0xff) {
+            let msg = String::from_utf8_lossy(pkt.get(9..).unwrap_or(&[])).to_string();
+            return Err(AppError::BadRequest(format!("MySQL row error: {msg}")));
+        }
+        if rows.len() >= max_rows {
+            truncated = true;
+            continue;
+        }
+        rows.push(parse_mysql_text_row(&pkt, col_count));
+    }
+
+    let _ = write_mysql_packet(stream, 0, &[COM_QUIT]).await;
+    Ok(MysqlQueryResult {
+        columns,
+        rows,
+        truncated,
+    })
+}
+
+/// Scrub sensitive secrets inside a MySQL length-encoded text result row packet while leaving OK/ERR/EOF/metadata untouched.
+#[must_use]
+pub fn scrub_mysql_text_row_packet(payload: &[u8]) -> Vec<u8> {
+    if payload.is_empty()
+        || payload[0] == 0x00
+        || payload[0] == 0xff
+        || (payload[0] == 0xfe && payload.len() < 9)
+    {
+        return payload.to_vec();
+    }
+    // Only scrub if the entire packet parses cleanly as 1..N length-encoded strings (or 0xfb NULLs)
+    // AND at least one cell actually changes when scrubbed.
+    let mut pos = 0usize;
+    let mut cells: Vec<Option<Vec<u8>>> = Vec::new();
+    let mut changed = false;
+    while pos < payload.len() {
+        if payload[pos] == 0xfb {
+            cells.push(None);
+            pos += 1;
+            continue;
+        }
+        let Some((len, next_pos)) = read_lenenc_int(payload, pos) else {
+            return payload.to_vec();
+        };
+        if next_pos + len > payload.len() {
+            return payload.to_vec();
+        }
+        let raw = &payload[next_pos..next_pos + len];
+        pos = next_pos + len;
+        if let Ok(text) = std::str::from_utf8(raw) {
+            let scrubbed = picket_ai::scrub_sensitive_tokens(text);
+            if scrubbed != text {
+                changed = true;
+            }
+            cells.push(Some(scrubbed.into_bytes()));
+        } else {
+            cells.push(Some(raw.to_vec()));
+        }
+    }
+    if !changed {
+        return payload.to_vec();
+    }
+    let mut out = Vec::with_capacity(payload.len());
+    for cell in cells {
+        match cell {
+            None => out.push(0xfb),
+            Some(bytes) => {
+                write_lenenc_int(&mut out, bytes.len());
+                out.extend_from_slice(&bytes);
+            }
+        }
+    }
+    out
+}
+
+fn read_lenenc_int(buf: &[u8], pos: usize) -> Option<(usize, usize)> {
+    let first = *buf.get(pos)?;
+    match first {
+        0..=0xfa => Some((usize::from(first), pos + 1)),
+        0xfc => {
+            let b0 = *buf.get(pos + 1)?;
+            let b1 = *buf.get(pos + 2)?;
+            Some((usize::from(u16::from_le_bytes([b0, b1])), pos + 3))
+        }
+        0xfd => {
+            let b0 = usize::from(*buf.get(pos + 1)?);
+            let b1 = usize::from(*buf.get(pos + 2)?);
+            let b2 = usize::from(*buf.get(pos + 3)?);
+            Some((b0 | (b1 << 8) | (b2 << 16), pos + 4))
+        }
+        _ => None,
+    }
+}
+
+fn write_lenenc_int(out: &mut Vec<u8>, val: usize) {
+    if val < 251 {
+        out.push(val as u8);
+    } else if val < 65_536 {
+        out.push(0xfc);
+        out.extend_from_slice(&(val as u16).to_le_bytes());
+    } else {
+        out.push(0xfd);
+        out.push((val & 0xff) as u8);
+        out.push(((val >> 8) & 0xff) as u8);
+        out.push(((val >> 16) & 0xff) as u8);
+    }
+}
+
+fn parse_mysql_col_name(pkt: &[u8]) -> String {
+    // ColumnDefinition41 has 6 lenenc strings: catalog, schema, table, org_table, name, org_name
+    let mut pos = 0usize;
+    for field_idx in 0..5 {
+        let Some((len, next_pos)) = read_lenenc_int(pkt, pos) else {
+            return format!("col_{field_idx}");
+        };
+        if next_pos + len > pkt.len() {
+            return format!("col_{field_idx}");
+        }
+        if field_idx == 4 {
+            return String::from_utf8_lossy(&pkt[next_pos..next_pos + len]).to_string();
+        }
+        pos = next_pos + len;
+    }
+    "col".to_owned()
+}
+
+fn parse_mysql_text_row(pkt: &[u8], col_count: usize) -> Vec<String> {
+    let mut out = Vec::with_capacity(col_count);
+    let mut pos = 0usize;
+    for _ in 0..col_count {
+        if pos >= pkt.len() {
+            break;
+        }
+        if pkt[pos] == 0xfb {
+            out.push("NULL".to_owned());
+            pos += 1;
+            continue;
+        }
+        let Some((len, next_pos)) = read_lenenc_int(pkt, pos) else {
+            break;
+        };
+        let end = (next_pos + len).min(pkt.len());
+        out.push(String::from_utf8_lossy(&pkt[next_pos..end]).to_string());
+        pos = end;
+    }
     out
 }

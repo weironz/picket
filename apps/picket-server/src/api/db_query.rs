@@ -38,8 +38,12 @@ pub async fn execute_web_sql(
         .repo
         .find_asset_by_id(asset_id)
         .await?
-        .filter(|a| a.protocol == "postgres")
-        .ok_or_else(|| ApiError(AppError::NotFound("PostgreSQL asset not found".into())))?;
+        .filter(|a| a.protocol == "postgres" || a.protocol == "mysql")
+        .ok_or_else(|| {
+            ApiError(AppError::NotFound(
+                "PostgreSQL or MySQL asset not found".into(),
+            ))
+        })?;
 
     let account = state
         .repo
@@ -88,12 +92,12 @@ pub async fn execute_web_sql(
                 target_id: Some(&asset.name),
                 client_ip: Some(&client_ip),
                 decision: "deny",
-                detail: serde_json::json!({ "account": account.os_username }),
+                detail: serde_json::json!({ "account": account.os_username, "protocol": asset.protocol }),
             })
             .await;
         return Err(ApiError(AppError::Forbidden(format!(
-            "Cedar policy denied db:query on PostgreSQL asset '{}'",
-            asset.name
+            "Cedar policy denied db:query on {} asset '{}'",
+            asset.protocol, asset.name
         ))));
     }
 
@@ -110,7 +114,7 @@ pub async fn execute_web_sql(
             asset_id: asset.id,
             asset_account_id: Some(account.id),
             os_username: account.os_username.clone(),
-            protocol: "postgres".into(),
+            protocol: asset.protocol.clone(),
             client_source: "web".into(),
             client_ip: client_ip.clone(),
             gateway_node_id: state.node_id.clone(),
@@ -139,7 +143,7 @@ pub async fn execute_web_sql(
         return Err(ApiError(AppError::Forbidden(reason)));
     }
 
-    // 3. Decrypt Vault password and connect to upstream PostgreSQL
+    // 3. Decrypt Vault password and execute query against PostgreSQL or MySQL
     let (Some(dek_id), Some(ct), Some(nonce)) = (
         account.dek_id,
         account.ciphertext.as_deref(),
@@ -153,60 +157,93 @@ pub async fn execute_web_sql(
             "database account has no Vault-sealed password".into(),
         )));
     };
-    let opts = {
-        let secret = state
-            .vault
-            .open_account_secret(account.id, dek_id, ct, nonce)
-            .await?;
 
-        let db_name = req
-            .database
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&account.os_username);
+    let db_name = req
+        .database
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&account.os_username)
+        .to_owned();
 
-        PgConnectOptions::new()
-            .host(&asset.host)
-            .port(u16::try_from(asset.port).unwrap_or(5432))
-            .username(&account.os_username)
-            .password(secret.expose_str())
-            .database(db_name)
-            .ssl_mode(PgSslMode::Prefer)
-    };
+    let (columns, rows, truncated) = if asset.protocol == "mysql" {
+        let db_password = {
+            let secret = state
+                .vault
+                .open_account_secret(account.id, dek_id, ct, nonce)
+                .await?;
+            secret.expose_str().to_owned()
+        };
+        let mut stream =
+            picket_gateway_db::dial_upstream_db_target(&state.tunnel_registry, &asset, session_id)
+                .await?;
+        let res = picket_gateway_db::execute_mysql_query(
+            &mut stream,
+            &account.os_username,
+            &db_password,
+            Some(db_name.as_str()),
+            sql,
+            max_rows,
+        )
+        .await?;
+        let scrubbed_rows = res
+            .rows
+            .into_iter()
+            .map(|r| {
+                r.into_iter()
+                    .map(|cell| picket_ai::scrub_sensitive_tokens(&cell))
+                    .collect()
+            })
+            .collect();
+        (res.columns, scrubbed_rows, res.truncated)
+    } else {
+        let opts = {
+            let secret = state
+                .vault
+                .open_account_secret(account.id, dek_id, ct, nonce)
+                .await?;
+            PgConnectOptions::new()
+                .host(&asset.host)
+                .port(u16::try_from(asset.port).unwrap_or(5432))
+                .username(&account.os_username)
+                .password(secret.expose_str())
+                .database(&db_name)
+                .ssl_mode(PgSslMode::Prefer)
+        };
 
-    let mut conn = PgConnection::connect_with(&opts).await.map_err(|e| {
-        ApiError(AppError::Protocol(format!(
-            "failed to connect to upstream PostgreSQL '{}': {e}",
-            asset.name
-        )))
-    })?;
+        let mut conn = PgConnection::connect_with(&opts).await.map_err(|e| {
+            ApiError(AppError::Protocol(format!(
+                "failed to connect to upstream PostgreSQL '{}': {e}",
+                asset.name
+            )))
+        })?;
 
-    let (columns, rows, truncated) = {
-        let pg_rows = sqlx::query(sql)
-            .fetch_all(&mut conn)
-            .await
-            .map_err(|e| ApiError(AppError::BadRequest(format!("PostgreSQL query error: {e}"))))?;
+        let result_tuple = {
+            let pg_rows = sqlx::query(sql).fetch_all(&mut conn).await.map_err(|e| {
+                ApiError(AppError::BadRequest(format!("PostgreSQL query error: {e}")))
+            })?;
 
-        let truncated = pg_rows.len() > max_rows;
-        let columns: Vec<String> = pg_rows
-            .first()
-            .map(|r| r.columns().iter().map(|c| c.name().to_owned()).collect())
-            .unwrap_or_default();
+            let truncated = pg_rows.len() > max_rows;
+            let columns: Vec<String> = pg_rows
+                .first()
+                .map(|r| r.columns().iter().map(|c| c.name().to_owned()).collect())
+                .unwrap_or_default();
 
-        let mut rows = Vec::with_capacity(pg_rows.len().min(max_rows));
-        for r in pg_rows.iter().take(max_rows) {
-            let mut row_vals = Vec::with_capacity(columns.len());
-            for idx in 0..columns.len() {
-                let raw_text = format_pg_cell(r, idx);
-                let scrubbed_text = picket_ai::scrub_sensitive_tokens(&raw_text);
-                row_vals.push(scrubbed_text);
+            let mut rows = Vec::with_capacity(pg_rows.len().min(max_rows));
+            for r in pg_rows.iter().take(max_rows) {
+                let mut row_vals = Vec::with_capacity(columns.len());
+                for idx in 0..columns.len() {
+                    let raw_text = format_pg_cell(r, idx);
+                    let scrubbed_text = picket_ai::scrub_sensitive_tokens(&raw_text);
+                    row_vals.push(scrubbed_text);
+                }
+                rows.push(row_vals);
             }
-            rows.push(row_vals);
-        }
-        (columns, rows, truncated)
+            (columns, rows, truncated)
+        };
+        let _ = conn.close().await;
+        result_tuple
     };
-    let _ = conn.close().await;
 
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(0);
     let _ = state

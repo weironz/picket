@@ -404,6 +404,17 @@ pub async fn fetch_kubeconfig(asset_id: Uuid) -> Result<String, ApiClientError> 
     request_text("GET", &format!("/api/v1/k8s/{asset_id}/kubeconfig")).await
 }
 
+pub async fn list_k8s_pods(
+    asset_id: Uuid,
+    namespace: &str,
+) -> Result<Vec<K8sPodSummaryDto>, ApiClientError> {
+    let url = format!(
+        "/api/v1/k8s/{asset_id}/pods?namespace={}",
+        encode_uri_component(namespace)
+    );
+    request_json("GET", &url, None).await
+}
+
 // === Streaming Web SFTP ===
 pub async fn sftp_ls(
     asset_id: Uuid,

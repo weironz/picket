@@ -1,4 +1,7 @@
 use picket_audit::{CommandRiskMatcher, RiskDisposition};
+use sqlparser::ast::Statement;
+use sqlparser::dialect::{GenericDialect, MySqlDialect, PostgreSqlDialect};
+use sqlparser::parser::Parser;
 
 /// Deterministic SQL inspection verdict returned by `SqlRiskGuard`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -8,22 +11,23 @@ pub struct SqlGuardDecision {
     pub reason: Option<String>,
 }
 
-/// Zero-latency deterministic SQL safety guard inspecting every wire-protocol statement.
+/// Zero-latency deterministic SQL AST + risk-policy guard inspecting every wire-protocol and Web SQL statement.
 pub struct SqlRiskGuard;
 
 impl SqlRiskGuard {
-    /// Evaluate a raw SQL statement against built-in catastrophic SQL guardrails and global `CommandRiskMatcher` rules.
+    /// Evaluate a raw SQL statement using full SQL AST parsing (`sqlparser`, PostgreSQL & MySQL dialects)
+    /// plus lexical fallback and global `CommandRiskMatcher` rules.
     pub async fn evaluate(sql: &str, matcher: &CommandRiskMatcher) -> SqlGuardDecision {
-        let normalized = normalize_sql(sql);
-        if normalized.is_empty() {
+        if let Some(reason) = inspect_sql_ast(sql) {
             return SqlGuardDecision {
-                blocked: false,
-                risk_action: "allow",
-                reason: None,
+                blocked: true,
+                risk_action: "block",
+                reason: Some(reason),
             };
         }
 
-        // 1. Check built-in deterministic catastrophic SQL rules across every semicolon-delimited statement.
+        // Also run comment-stripped lexical fallback to catch obfuscated or vendor-dialect statements.
+        let normalized = normalize_sql(sql);
         for stmt in normalized.split(';') {
             let s = stmt.trim();
             if s.is_empty() {
@@ -38,7 +42,7 @@ impl SqlRiskGuard {
             }
         }
 
-        // 2. Evaluate admin-configured regex/prefix/exact rules from `command_rules`.
+        // Evaluate admin-configured regex/prefix/exact rules from `command_rules`.
         let eval = matcher.evaluate(sql).await;
         if eval.disposition >= RiskDisposition::Block {
             let rule = eval.matched_rule.unwrap_or_else(|| "risk_policy".into());
@@ -54,6 +58,58 @@ impl SqlRiskGuard {
             risk_action: eval.disposition.as_str(),
             reason: None,
         }
+    }
+}
+
+/// Parse SQL across PostgreSQL / MySQL / Generic dialects and inspect every AST statement.
+#[must_use]
+pub fn inspect_sql_ast(sql: &str) -> Option<String> {
+    let trimmed = sql.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parsed = Parser::parse_sql(&PostgreSqlDialect {}, trimmed)
+        .or_else(|_| Parser::parse_sql(&MySqlDialect {}, trimmed))
+        .or_else(|_| Parser::parse_sql(&GenericDialect {}, trimmed));
+
+    let Ok(statements) = parsed else {
+        return None;
+    };
+
+    for stmt in statements {
+        if let Some(reason) = check_ast_statement(&stmt) {
+            return Some(reason);
+        }
+    }
+    None
+}
+
+fn check_ast_statement(stmt: &Statement) -> Option<String> {
+    match stmt {
+        Statement::Drop { object_type, .. } => Some(format!(
+            "Destructive DDL 'DROP {object_type}' is blocked by Picket SQL AST Guard"
+        )),
+        Statement::Truncate { .. } => {
+            Some("Destructive 'TRUNCATE' statement is blocked by Picket SQL AST Guard".into())
+        }
+        Statement::AlterTable { .. }
+        | Statement::AlterIndex { .. }
+        | Statement::AlterView { .. }
+        | Statement::AlterRole { .. } => {
+            Some("Schema/privilege DDL 'ALTER' is blocked by Picket SQL AST Guard".into())
+        }
+        Statement::Grant { .. } | Statement::Revoke { .. } => {
+            Some("Privilege modification 'GRANT/REVOKE' is blocked by Picket SQL AST Guard".into())
+        }
+        Statement::Delete(del) if del.selection.is_none() => Some(
+            "Unbounded 'DELETE' without a WHERE clause is blocked by Picket SQL AST Guard".into(),
+        ),
+        Statement::Update {
+            selection: None, ..
+        } => Some(
+            "Unbounded 'UPDATE' without a WHERE clause is blocked by Picket SQL AST Guard".into(),
+        ),
+        _ => None,
     }
 }
 
@@ -75,6 +131,20 @@ fn check_builtin_sql_rules(stmt: &str) -> Option<String> {
         }
         "truncate" => {
             return Some("Destructive 'TRUNCATE' statement is blocked by Picket SQL Guard".into());
+        }
+        "alter" => {
+            let target = tokens.get(1).copied().unwrap_or("");
+            if matches!(target, "table" | "database" | "user" | "role" | "schema") {
+                return Some(format!(
+                    "Schema/privilege DDL 'ALTER {}' is blocked by Picket SQL Guard",
+                    target.to_ascii_uppercase()
+                ));
+            }
+        }
+        "grant" | "revoke" => {
+            return Some(
+                "Privilege modification 'GRANT/REVOKE' is blocked by Picket SQL Guard".into(),
+            );
         }
         "delete" => {
             let has_where = tokens.contains(&"where");
@@ -118,7 +188,15 @@ fn normalize_sql(raw: &str) -> String {
                 i += 1;
             }
             i = (i + 2).min(bytes.len());
-            out.push(' ');
+            // Do not insert space if immediately surrounded by identifier chars so `DR/**/OP` collapses into `drop`
+            let prev_is_alnum = out
+                .chars()
+                .last()
+                .is_some_and(|c| c.is_ascii_alphanumeric());
+            let next_is_alnum = bytes.get(i).is_some_and(u8::is_ascii_alphanumeric);
+            if !(prev_is_alnum && next_is_alnum) && !out.ends_with(' ') {
+                out.push(' ');
+            }
         } else {
             let ch = raw[i..].chars().next().unwrap_or(' ');
             i += ch.len_utf8();
@@ -141,18 +219,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builtin_sql_guard_blocks_destructive_and_unbounded_dml() {
-        assert!(check_builtin_sql_rules(&normalize_sql("SELECT * FROM users")).is_none());
-        assert!(
-            check_builtin_sql_rules(&normalize_sql("DELETE FROM sessions WHERE id = 'x'"))
-                .is_none()
-        );
-        assert!(check_builtin_sql_rules(&normalize_sql("DROP TABLE users")).is_some());
-        assert!(
-            check_builtin_sql_rules(&normalize_sql("/* sneaky */ drop database prod")).is_some()
-        );
-        assert!(check_builtin_sql_rules(&normalize_sql("TRUNCATE TABLE audit_events")).is_some());
-        assert!(check_builtin_sql_rules(&normalize_sql("DELETE FROM users")).is_some());
-        assert!(check_builtin_sql_rules(&normalize_sql("UPDATE users SET role='admin'")).is_some());
+    fn ast_and_lexical_guard_blocks_bypass_attempts() {
+        assert!(inspect_sql_ast("SELECT * FROM users WHERE id = 1").is_none());
+        assert!(inspect_sql_ast("DELETE FROM sessions WHERE id = 'x'").is_none());
+        assert!(inspect_sql_ast("UPDATE users SET email = 'a@b.c' WHERE id = 1").is_none());
+
+        // Multi-statement piggybacking caught by AST
+        assert!(inspect_sql_ast("SELECT 1; DROP TABLE users;").is_some());
+        // Unbounded DML caught by AST (even with 'where' inside string literal!)
+        assert!(inspect_sql_ast("UPDATE users SET note = 'where id=1'").is_some());
+        assert!(inspect_sql_ast("DELETE FROM users").is_some());
+        // DDL & privilege escalation caught by AST
+        assert!(inspect_sql_ast("ALTER TABLE users ADD COLUMN backdoor TEXT").is_some());
+        assert!(inspect_sql_ast("GRANT ALL ON DATABASE picket TO rogue").is_some());
+        assert!(inspect_sql_ast("TRUNCATE TABLE audit_events").is_some());
+        // Comment-obfuscation caught by lexical fallback (`DR/**/OP` -> `drop`)
+        assert!(check_builtin_sql_rules(&normalize_sql("DR/**/OP TABLE users")).is_some());
     }
 }

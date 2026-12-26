@@ -6,6 +6,7 @@ use crate::pages::agents::AgentsPage;
 use crate::pages::approvals::ApprovalsPage;
 use crate::pages::assets::{AssetsPage, SettingsCaPage};
 use crate::pages::audit::{AuditHistoryPage, AuditLivePage, AuditSessionReplayPage};
+use crate::pages::k8s_terminal::K8sTerminalPage;
 use crate::pages::login::{LoginPage, ProfilePage};
 use crate::pages::mcp::McpPage;
 use crate::pages::policies::{PoliciesPage, RiskRulesPage};
@@ -28,6 +29,8 @@ pub enum Route {
     Workspace {},
     #[route("/sql")]
     SqlWorkbench {},
+    #[route("/k8s/:asset_id")]
+    K8sTerminal { asset_id: String },
     #[route("/rdp/:asset_id/:account_id")]
     RdpDesktop { asset_id: String, account_id: String },
     #[route("/assets")]
@@ -91,6 +94,11 @@ fn Workspace() -> Element {
 #[component]
 fn SqlWorkbench() -> Element {
     rsx! { SqlWorkbenchPage {} }
+}
+
+#[component]
+fn K8sTerminal(asset_id: String) -> Element {
+    rsx! { K8sTerminalPage { asset_id } }
 }
 
 #[component]
