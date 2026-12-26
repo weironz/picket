@@ -25,7 +25,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/weironz/picket"
@@ -41,23 +41,23 @@ unwrap_used = "warn"
 
 [workspace.dependencies]
 # Internal workspace crates actively linked
-picket-api-types = { version = "0.4.0", path = "crates/picket-api-types" }
-picket-core = { version = "0.4.0", path = "crates/picket-core" }
-picket-db = { version = "0.4.0", path = "crates/picket-db" }
-picket-vault = { version = "0.4.0", path = "crates/picket-vault" }
-picket-ca = { version = "0.4.0", path = "crates/picket-ca" }
-picket-iam = { version = "0.4.0", path = "crates/picket-iam" }
-picket-policy = { version = "0.4.0", path = "crates/picket-policy" }
-picket-audit = { version = "0.4.0", path = "crates/picket-audit" }
-picket-tunnel = { version = "0.4.0", path = "crates/picket-tunnel" }
-picket-jit = { version = "0.4.0", path = "crates/picket-jit" }
-picket-mcp = { version = "0.4.0", path = "crates/picket-mcp" }
-picket-ai = { version = "0.4.0", path = "crates/picket-ai" }
-picket-gateway-ssh = { version = "0.4.0", path = "crates/picket-gateway-ssh" }
-picket-gateway-db = { version = "0.4.0", path = "crates/picket-gateway-db" }
-picket-gateway-k8s = { version = "0.4.0", path = "crates/picket-gateway-k8s" }
-picket-gateway-rdp = { version = "0.4.0", path = "crates/picket-gateway-rdp" }
-picket-cli = { version = "0.4.0", path = "apps/picket-cli" }
+picket-api-types = { version = "0.4.1", path = "crates/picket-api-types" }
+picket-core = { version = "0.4.1", path = "crates/picket-core" }
+picket-db = { version = "0.4.1", path = "crates/picket-db" }
+picket-vault = { version = "0.4.1", path = "crates/picket-vault" }
+picket-ca = { version = "0.4.1", path = "crates/picket-ca" }
+picket-iam = { version = "0.4.1", path = "crates/picket-iam" }
+picket-policy = { version = "0.4.1", path = "crates/picket-policy" }
+picket-audit = { version = "0.4.1", path = "crates/picket-audit" }
+picket-tunnel = { version = "0.4.1", path = "crates/picket-tunnel" }
+picket-jit = { version = "0.4.1", path = "crates/picket-jit" }
+picket-mcp = { version = "0.4.1", path = "crates/picket-mcp" }
+picket-ai = { version = "0.4.1", path = "crates/picket-ai" }
+picket-gateway-ssh = { version = "0.4.1", path = "crates/picket-gateway-ssh" }
+picket-gateway-db = { version = "0.4.1", path = "crates/picket-gateway-db" }
+picket-gateway-k8s = { version = "0.4.1", path = "crates/picket-gateway-k8s" }
+picket-gateway-rdp = { version = "0.4.1", path = "crates/picket-gateway-rdp" }
+picket-cli = { version = "0.4.1", path = "apps/picket-cli" }
 dashmap = "6.1"
 
 # Serialization, time & identifiers
