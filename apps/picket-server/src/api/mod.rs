@@ -3,6 +3,7 @@ pub mod assets;
 pub mod audit;
 pub mod auth;
 pub mod command_rules;
+pub mod db_query;
 pub mod governance;
 pub mod jit;
 pub mod k8s;
@@ -157,12 +158,19 @@ pub fn router() -> Router<AppState> {
             "/sftp/{asset_id}/{account_id}/rm",
             delete(sftp::remove_path),
         )
-        // Zero-Trust Kubernetes API Reverse Proxy & Kubeconfig Download
+        // Zero-Trust Web SQL Query Workbench
+        .route(
+            "/db/{asset_id}/{account_id}/query",
+            post(db_query::execute_web_sql),
+        )
+        // Zero-Trust Kubernetes API Reverse Proxy, Kubeconfig, Pods & WebSocket Exec
         .route("/k8s/{asset_id}/kubeconfig", get(k8s::get_kubeconfig))
+        .route("/k8s/{asset_id}/pods", get(k8s::list_k8s_pods))
         .route("/k8s/{asset_id}", any(k8s::proxy_k8s_root))
         .route("/k8s/{asset_id}/{*path}", any(k8s::proxy_k8s_path))
-        // Binary WebSocket Terminal & Admin Live Watch
+        // Binary WebSocket Terminal, K8s Pod Exec & Admin Live Watch
         .route("/ws/ssh", get(ws::ssh_ws::ws_ssh_handler))
+        .route("/ws/k8s/{asset_id}/exec", get(k8s::ws_k8s_exec))
         .route(
             "/ws/watch/{session_id}",
             get(ws::live_watch_ws::ws_live_watch_handler),

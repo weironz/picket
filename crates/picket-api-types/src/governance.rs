@@ -87,3 +87,29 @@ fn default_member_role() -> String {
 const fn default_true() -> bool {
     true
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebSqlQueryRequest {
+    pub sql: String,
+    pub database: Option<String>,
+    pub max_rows: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebSqlQueryResponse {
+    pub session_id: Uuid,
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+    pub row_count: usize,
+    pub truncated: bool,
+    pub elapsed_ms: u64,
+    pub scrubbed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct K8sPodSummaryDto {
+    pub name: String,
+    pub namespace: String,
+    pub phase: String,
+    pub containers: Vec<String>,
+}

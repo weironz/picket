@@ -61,7 +61,7 @@ flowchart TD
   - `GET /api/v1/k8s/{asset_id}/pods`（通过 `K8sProxyService` 列出命名空间 Pod）；
   - `GET /api/v1/ws/k8s/{asset_id}/exec?namespace=...&pod=...&container=...&cmd=/bin/sh`：校验 Cedar `k8s:write`（或 `ssh:connect`），由服务端携带 Vault ServiceAccount Token 与上游 K8s API 建立 `v4.channel.k8s.io` WebSocket exec 隧道，将 stdin/stdout/stderr 帧桥接至浏览器 `xterm.js` 终端并审计入库。
 - **验收**：
-  - [ ] 集成测试 `apps/picket-server/tests/web_sql_and_k8s_exec_e2e.rs` 覆盖 Web SQL 查询返回、脱敏、高危拦截以及模拟 K8s Pod WebSocket exec 双向收发与审计。
+  - [x] 集成测试 `apps/picket-server/tests/web_sql_and_k8s_exec_e2e.rs` 覆盖 Web SQL 查询返回、脱敏、高危拦截以及模拟 K8s Pod WebSocket exec 双向收发与审计。
 
 ### Step 28（B2）：纯 Rust RDP 零信任代理（`crates/picket-gateway-rdp`）与 HTML5 Canvas 远程桌面
 - 新增 Cedar 动作 `"rdp:connect"`；
