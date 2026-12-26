@@ -83,7 +83,7 @@ flowchart TD
   - `crates/picket-core/src/{config, error, security, id, event}.rs`
 - **详细任务清单**：
   - [ ] 在 `picket-api-types` 中实现 WebSocket 终端帧编解码器 `TerminalWsFrame`（`0x00` 数据帧、`0x01` Resize 帧、`0x02` JSON 控制告警帧），编写往返属性单元测试；
-  - [ ] 定义统一 API 响应信封、错误码枚举及用户/资产/策略/会话/审计分页查询 DTO；
+  - [ ] 定义统一 API 响应信封、错误码枚举及用户/资产/策略/会话/审计分页查询 DTO（内建 `PrincipalType: Human | Service | AiAgent` 与 `sponsor_user_id` 责任人归因字段，为二期 `PAM for AI` 预留契约）；
   - [ ] 在 `picket-core` 中实现 `PicketConfig`（支持环境变量 `PICKET_*` 与可选 `picket.toml` 合并，启动时强校验 `PICKET_MASTER_KEY` 长度与熵值）；
   - [ ] 封装基于 `secrecy::SecretBox` 与 `zeroize` 的 `MasterKey`、`PlainSecret` 类型（确保 `Debug` / `Display` 永远只输出 `[REDACTED]`），以及基于 `uuid::Uuid::now_v7()` 的有序 ID 生成器；
   - [ ] 定义 `ControlEvent` 枚举（`KillSession { session_id, reason }`、`ReloadPolicies { version }`、`ReloadCommandRules`）及 `ControlEventBus` 异步 Trait。
@@ -101,7 +101,7 @@ flowchart TD
   - `migrations/202612260001_init_schema.sql`
   - `crates/picket-db/src/{pool, event_bus, ticket_store, job_queue, partition_mgr, repos/*}.rs`
 - **详细任务清单**：
-  - [ ] 编写初始 SQL 迁移脚本：创建 `users`、`user_groups`、`user_group_members`、`webauthn_credentials`、`ca_keypairs`、`vault_keys`、`assets`、`asset_accounts`、`policies`、`command_rules`、`sessions`、`recordings`；
+  - [ ] 编写初始 SQL 迁移脚本：创建 `users`（预留 `principal_type`、`sponsor_user_id`）、`user_groups`、`user_group_members`、`webauthn_credentials`、`ca_keypairs`、`vault_keys`、`assets`、`asset_accounts`、`policies`、`command_rules`、`sessions`（预留 `principal_type`、`sponsor_user_id`、`ai_risk_summary jsonb`）、`recordings`；
   - [ ] 创建按月 Range 分区的 `session_commands`（含 `GIN` 全文检索索引）与 `audit_events`，并在 `partition_mgr.rs` 实现启动时及每月定时自动预建当前月与下两个月分区的幂等任务；
   - [ ] 创建 `UNLOGGED TABLE connection_tickets`，实现 `issue_ticket()` 与单语句原子防重放消费 `consume_ticket()`（`DELETE ... WHERE ticket_hash = $1 AND expires_at > now() RETURNING *`）；
   - [ ] 实现 `PgControlEventBus`：封装 `sqlx::postgres::PgListener`（含断线指数退避自动重连）与进程内 `tokio::sync::broadcast` 二级分发；

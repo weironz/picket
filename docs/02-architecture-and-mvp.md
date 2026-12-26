@@ -274,6 +274,23 @@ sequenceDiagram
   - `/policies`：Cedar 策略管理与**权限模拟器**（输入“某用户 + 某时间 + 某资产”实时干跑测试 Allow/Deny 及命中的策略 ID）。
   - `/audit/live` & `/audit/sessions/:id`：**在线会话实时监控墙**（一键接入旁路围观、一键强踢切断）与 **Asciinema Web 录像倍速播放器**（右侧联动显示命令时间轴，点击某条历史命令直接跳转到对应录像秒数！）。
 
+### 4.6 AI 融合架构与三大安全红线（PAM for AI + AI in PAM）
+
+Picket 将 AI 能力划分为**“管控 AI Agent 访问基础设施（PAM for AI）”**与**“内置 AI 辅助治理（AI in PAM）”**两翼，采取**一期零成本数据模型预留、二/三期分步点亮**策略：
+
+1. **PAM for AI —— AI Agent 访问基础设施的安全闸门（Phase 2 核心差异化能力）**：
+   - **内置受控 MCP (Model Context Protocol) 网关（`picket-mcp`）**：Coding Agent / SRE Agent 不直接持有任何主机 SSH 私钥或生产数据库密码，而是通过 Picket 受控 MCP 接口请求执行受限操作。
+   - **Agent 身份与人类责任人（Sponsor）强绑定**：支持 `principal_type = 'ai_agent'` 且强制关联 `sponsor_user_id`；Cedar 策略默认限制 Agent 仅能执行只读指令或 `SELECT` 查询。
+   - **高危动作 Human-in-the-Loop（人在回路实时挂起审批）**：当 Agent 试图执行变更指令或写 SQL 时，网关实时挂起请求并推送给人类责任人单次确认放行，审计流完整归因 `human:alice (via agent:sre-bot)`。
+2. **AI in PAM —— 可插拔智能治理辅助（Phase 2 / Phase 3）**：
+   - **自然语言起草 Cedar 策略（NL-to-Cedar Copilot）**：将中文权限意图转为 Cedar 代码草稿，**强制经本地 `cedar_policy::Validator` 形式化校验 + 权限模拟器干跑确认**后方可生效。
+   - **事后会话风险自动摘要（Session Risk Summarizer）**：会话结束后由 PG `SKIP LOCKED` 异步队列驱动，先经 Rust 高熵/正则脱敏管道（Secret Scrubbing）抹除密码与密钥，再调用私有化模型生成结构化风险摘要存入 `sessions.ai_risk_summary`。
+   - **工作台只读排障副驾**：解释终端报错并给出排查建议命令（仅填入候选框，严禁 AI 自动执行）。
+3. **死守三大安全红线**：
+   - **红线 1（确定性主链路铁律）**：**严禁大模型参与实时访问控制裁决或高危指令阻断热路径**（规避推理延迟、幻觉与终端输出 Prompt Injection），实时准入与阻断 100% 由确定性的 `Cedar` 与 `vte` / `sqlparser-rs` AST 裁决。
+   - **红线 2（默认 Opt-in + 私有模型优先 + 出站脱敏）**：AI 模块默认关闭，优先对接企业内网私有化 `Ollama / vLLM`（OpenAI 兼容接口），外发文本强制执行敏感凭据脱敏。
+   - **红线 3（零外部组件膨胀）**：不拆分独立 Python/Go AI 微服务，语义检索直接复用 **PostgreSQL `pgvector`** 扩展，保持“单二进制 + 单 PostgreSQL”极简架构。
+
 ---
 
 ## 5. PostgreSQL 核心数据库模型设计
@@ -287,6 +304,7 @@ erDiagram
     USERS ||--o{ USER_GROUP_MEMBERS : "belongs to"
     USER_GROUPS ||--o{ USER_GROUP_MEMBERS : "contains"
     USERS ||--o{ WEBAUTHN_CREDENTIALS : "registers"
+    USERS ||--o{ USERS : "sponsors (ai_agent)"
 
     ASSETS ||--o{ ASSET_ACCOUNTS : "exposes"
     VAULT_KEYS ||--o{ ASSET_ACCOUNTS : "encrypts via DEK"
@@ -310,7 +328,7 @@ erDiagram
 
 | 表名 | 表类型 | 核心字段与索引设计 |
 | :--- | :--- | :--- |
-| **`users`** | 常规表 | `id (uuid PK)`, `username (unique)`, `email`, `password_hash`, `totp_secret_enc`, `oidc_subject`, `status`, `role (admin/auditor/member)`, `created_at` |
+| **`users`** | 常规表 | `id (uuid PK)`, `username (unique)`, `email`, `principal_type ('human' / 'service' / 'ai_agent')`, `sponsor_user_id (uuid FK nullable)`, `password_hash`, `totp_secret_enc`, `oidc_subject`, `status`, `role (admin/auditor/member)`, `created_at` |
 | **`user_groups`** / **`user_group_members`** | 常规表 | 映射组织架构与团队角色，直接同步映射为 Cedar `UserGroup` 父子实体图（Entity Hierarchy）。 |
 | **`webauthn_credentials`** | 常规表 | `id`, `user_id (FK)`, `credential_id (bytea unique)`, `passkey_json (jsonb)`（序列化存储 `webauthn-rs` 的 `Passkey` 状态与防克隆签名计数器）。 |
 | **`ca_keypairs`** | 常规表 | `id`, `ca_type ('ssh_user' / 'ssh_host' / 'x509_internal')`, `public_key`, `encrypted_private_key (bytea)`, `nonce`, `dek_id`, `is_active`。 |
@@ -319,7 +337,7 @@ erDiagram
 | **`asset_accounts`** | 常规表 | `id (uuid PK)`, `asset_id (FK)`, `os_username`（如 `root`/`ubuntu`）, `secret_type ('none_ca' / 'password' / 'ssh_key')`, `dek_id (FK nullable)`, `ciphertext (bytea nullable)`, `nonce (bytea nullable)`（**AAD 绑定 `id`**）。 |
 | **`policies`** | 常规表 | `id`, `name`, `description`, `cedar_text (text)`, `is_enabled (bool)`, `version (int)` —— 每次变更后通过 PG `NOTIFY picket_control_events` 触发全集群 `moka` 策略重编译。 |
 | **`command_rules`** | 常规表 | `id`, `name`, `pattern_type ('regex' / 'prefix' / 'exact')`, `pattern`, `action ('audit_high' / 'block' / 'terminate_session')`, `apply_tags (jsonb)`。 |
-| **`sessions`** | 常规表 | `id (uuid PK)`, `user_id`, `asset_id`, `os_username`, `protocol`, `client_source ('web' / 'native_ssh')`, `client_ip`, `gateway_node_id`, `status ('active' / 'closed' / 'terminated')`, `started_at`, `ended_at`, `close_reason`。 |
+| **`sessions`** | 常规表 | `id (uuid PK)`, `user_id`, `principal_type`, `sponsor_user_id (nullable)`, `asset_id`, `os_username`, `protocol`, `client_source ('web' / 'native_ssh' / 'mcp_agent')`, `client_ip`, `gateway_node_id`, `status ('active' / 'closed' / 'terminated')`, `ai_risk_summary (jsonb nullable)`, `started_at`, `ended_at`, `close_reason`。 |
 | **`session_commands`** | 按月分区表 | `id`, `session_id`, `executed_at`, `channel_type ('pty' / 'exec' / 'sftp')`, `command_text`, `risk_action` —— 建立 `to_tsvector('simple', command_text)` **GIN 索引**实现秒级历史命令检索。 |
 | **`recordings`** | 常规表 | `session_id (PK FK)`, `format ('asciinema_v2_zst' / 'ironrdp_stream')`, `object_key`, `size_bytes`, `duration_ms`, `sha256_checksum`（防篡改校验）。 |
 | **`audit_events`** | 按月分区表 | `id`, `occurred_at`, `actor_id`, `event_type`, `target_type`, `target_id`, `client_ip`, `decision ('allow' / 'deny')`, `detail (jsonb)`。 |
@@ -357,7 +375,9 @@ picket/
 │   ├── picket-iam/             # 登录会话、Argon2id、TOTP、WebAuthn/Passkey、OIDC 客户端
 │   ├── picket-policy/          # Cedar Schema 定义、策略编译器、moka 内存缓存与鉴权评估器
 │   ├── picket-audit/           # 审计入库、vte 终端命令解析器、asciinema (.cast.zst) 录制器、object_store
-│   └── picket-gateway-ssh/     # russh 下游 Server + 上游 Client 透明代理、SFTP 审计、实时旁路流与强踢
+│   ├── picket-gateway-ssh/     # russh 下游 Server + 上游 Client 透明代理、SFTP 审计、实时旁路流与强踢
+│   ├── picket-mcp/             # [Phase 2] PAM for AI：受控 MCP 基础设施网关与 Agent 人在回路审批
+│   └── picket-ai/              # [Phase 2/3] AI in PAM：脱敏管道、NL-to-Cedar 起草与私有模型会话风险摘要
 └── apps/
     ├── picket-web/             # Dioxus 0.7+ Web 前端 (管理台 + 多标签 xterm.js 工作台 + 录像回放器)
     ├── picket-server/          # 主二进制：挂载 Axum API、内嵌 picket-web 静态产物、启动 SSH 代理与后台任务
@@ -393,11 +413,11 @@ picket/
 | 模块 | **Phase 1 MVP 包含（In-Scope）** | **推迟至 Phase 2 / Phase 3（Out-of-Scope）** |
 | :--- | :--- | :--- |
 | **部署与存储** | `picket-server` 单二进制（内嵌 Web 前端）+ PostgreSQL + 本地/S3 录像存储 | 多地域异地多活网关路由 |
-| **身份认证** | 本地账号（Argon2id）+ **TOTP MFA** + **OIDC 单点登录**（留好 Passkey 表结构，可选一期下半程点亮） | LDAP / Active Directory 增量同步、SCIM |
+| **身份认证** | 本地账号（Argon2id）+ **TOTP MFA** + **OIDC 单点登录**（留好 Passkey 表结构与 `principal_type` Agent 身份钩子） | LDAP / AD 增量同步、SCIM、AI Agent 受控凭证签发 |
 | **接入与免密** | **内置 SSH User CA 短效证书免密接入** + **Vault 信封加密密码/私钥透明代填**（直连网络可达资产） | `picket-agent` 内网 QUIC/Yamux 反向穿透（**Phase 2 首要目标**）、自动定时改密 |
-| **协议覆盖** | **SSH 交互终端**（Web 多标签工作台 + 原生 `ssh` 2222 端口直连）+ **SFTP 文件传输与审计** | PostgreSQL/MySQL 代理（Phase 3）、IronRDP 图形代理（Phase 3）、K8s IAP（Phase 3） |
-| **权限与风控** | **Cedar 策略引擎**（用户/用户组 -> 资产/标签/系统账号 + 时段/IP 条件）+ **策略在线模拟器** + **高危命令正则拦截/自动断连** | 多级 JIT 工单审批流与企微/飞书审批机器人回调（Phase 2） |
-| **审计与监控** | **在线会话列表**、**管理员实时画面旁路围观（Live Watch）**、**一键强踢（PG NOTIFY）**、**历史命令全文搜索**、**Asciinema 录像倍速回放与命令联动跳转** | 图形协议录像、AI 异常行为分析摘要 |
+| **协议覆盖** | **SSH 交互终端**（Web 多标签工作台 + 原生 `ssh` 2222 端口直连）+ **SFTP 文件传输与审计** | 受控 MCP Server 网关（Phase 2）、PG/MySQL 代理（Phase 3）、IronRDP（Phase 3） |
+| **权限与风控** | **Cedar 策略引擎**（用户/用户组 -> 资产/标签/系统账号 + 时段/IP 条件）+ **策略在线模拟器** + **高危命令正则拦截/自动断连** | 多级 JIT 工单审批流、NL-to-Cedar 策略生成助手（Phase 2） |
+| **审计与监控** | **在线会话列表**、**管理员实时画面旁路围观（Live Watch）**、**一键强踢（PG NOTIFY）**、**历史命令全文搜索**、**Asciinema 录像倍速回放与命令联动跳转**（表结构预留 `ai_risk_summary`） | 私有模型事后脱敏风险摘要与 `pgvector` 语义检索（Phase 3） |
 | **客户端形态** | **Web 端（Dioxus 0.7+）** + 原生 OpenSSH / SFTP 客户端透明兼容 | `picket-client` Dioxus Desktop 桌面端与 `picket` CLI（Phase 2） |
 
 ### 7.2 Phase 1 MVP 四阶段迭代里程碑（M1 ~ M4）
@@ -440,12 +460,12 @@ flowchart LR
 
 ## 8. 后续演进路线图（Post-MVP）
 
-- **Phase 2（零信任纵深与桌面连接器）**：
+- **Phase 2（零信任纵深、PAM for AI 与桌面连接器）**：
   1. **`picket-agent` 反向隧道**：基于 `quinn` (QUIC) + `yamux` (TLS TCP 回落) 穿透无公网 IP 的多云私有 VPC，支持单机模式与网段连接器（Subnet Connector）模式；
-  2. **JIT 临时提权审批流**：生产环境默认零常驻权限，按需发起 1~4 小时访问工单，支持企微/飞书/钉钉 Webhook 一键审批自动激活 Cedar 上下文；
-  3. **Passkey (WebAuthn) 全流程无密码认证** + **Step-up 二次挑战**；
-  4. **`picket-client` (Dioxus Desktop + CLI)**：本地短效证书托管、SSH Agent 注入、本地端口透明隧道。
-- **Phase 3（全协议 PAM 与高阶数据治理）**：
+  2. **`picket-mcp`（AI Agent 受控基础设施网关）+ NL-to-Cedar 策略起草助手**：为 AI Coding/SRE Agent 提供绑定人类责任人（Sponsor）的只读受控 MCP 通道及写操作人在回路实时审批；
+  3. **JIT 临时提权审批流**：生产环境默认零常驻权限，按需发起 1~4 小时访问工单，支持企微/飞书/钉钉 Webhook 一键审批自动激活 Cedar 上下文；
+  4. **Passkey (WebAuthn) 全流程无密码认证** + **`picket-client` (Dioxus Desktop + CLI)** 本地证书托管与端口透明隧道。
+- **Phase 3（全协议 PAM、数据治理与智能审计分析）**：
   1. **数据库透明代理与 Web SQL 工作台**：基于 `pgwire` / MySQL Wire 协议 + **`sqlparser-rs` AST 语法树审计**（精准拦截无 `WHERE` 的 `DELETE/UPDATE`、`DROP`、大批量拖库以及敏感字段动态脱敏）；
   2. **纯 Rust RDP 远程桌面**：基于 **`IronRDP`** 实现原生 `mstsc` 代理与浏览器 `ironrdp-web` (WASM) 高帧率直连、剪贴板/磁盘映射细粒度开关与原始指令流无损录像回放；
-  3. **Kubernetes API & 内网 Web 应用零信任代理（IAP）** 与存量密码定时自动轮换引擎。
+  3. **`picket-ai` 私有模型脱敏审计风险摘要与 `pgvector` 语义检索** + **Kubernetes / 内网 Web 应用零信任代理（IAP）** 与存量密码定时自动轮换引擎。

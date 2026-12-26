@@ -35,6 +35,7 @@
 | **授权与审批模型** | 基础 RBAC 角色绑定 | RBAC + 资产授权规则 + 工单审批（企业版细化） | RBAC + ABAC 标签 + Access Request 审批 | **AWS Cedar 策略引擎**（统一 RBAC + ABAC + JIT 临时工单） |
 | **高危操作实时阻断** | 弱（以事后录像审计为主） | 支持 SSH 命令正则拦截、企业版 SQL 拦截 | 偏会话与 eBPF 审计，缺细粒度 SQL/命令阻断 | **强**（`vte` 终端行级阻断 + `sqlparser-rs` AST 语法树阻断） |
 | **RDP 远程桌面方案** | 实验性 Web / 代理 | 开源版 `Lion` (C 语言 Guacamole)，企业版 `Razor` + `Video Worker` 转 MP4 | Teleport Desktop Access (基于 IronRDP 协议栈) | **纯 Rust `IronRDP`**（原生 + Web WASM 直连，原始流无损回放，免转码） |
+| **AI 与 Agent 治理** | 无 | v5 独立外挂 `Kael` AI 进程与 `MCP` 仓库 | 云端 Ask Teleport 查询助手为主 | **PAM for AI（内置受控 MCP 网关 + 人在回路审批）+ 私有模型脱敏审计摘要 / NL-to-Cedar** |
 | **开源协议** | Apache-2.0 | GPLv3（多项核心原语代理闭源属企业版） | AGPLv3 / 商业专有协议 | **MIT License**（全栈宽松协议，零 GPL/AGPL 依赖） |
 
 ### 2.2 JumpServer 组件碎片化剖析（Picket 的架构减法依据）
