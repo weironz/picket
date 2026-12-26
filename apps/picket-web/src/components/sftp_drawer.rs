@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::api_client;
 use crate::state::AppContext;
 
-/// Slide-over zero-disk Streaming SFTP File Manager drawer for the active terminal tab.
+/// 侧滑式零落盘流式 Web SFTP 文件管理器
 #[component]
 pub fn SftpDrawer(
     asset_id: Uuid,
@@ -61,17 +61,17 @@ pub fn SftpDrawer(
         aside { class: "pk-sftp-drawer",
             div { style: "padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between;",
                 div {
-                    div { style: "font-weight: 600; font-size: 13px;", "SFTP File Manager" }
+                    div { style: "font-weight: 600; font-size: 13px;", "SFTP 文件管理器" }
                     div { style: "font-size: 11px; color: var(--text-muted);", "{asset_label}" }
                 }
-                button { class: "pk-btn pk-btn-sm", onclick: move |_| on_close.call(()), "Close" }
+                button { class: "pk-btn pk-btn-sm", onclick: move |_| on_close.call(()), "关闭" }
             }
 
             div { style: "padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; gap: 6px; align-items: center;",
                 button {
                     class: "pk-btn pk-btn-sm",
                     onclick: move |_| load_dir(parent_path.clone()),
-                    "Up"
+                    "上级"
                 }
                 input {
                     class: "pk-input pk-mono",
@@ -85,7 +85,7 @@ pub fn SftpDrawer(
                         let p = current_path.read().clone();
                         load_dir(p);
                     },
-                    "Go"
+                    "进入"
                 }
             }
 
@@ -110,20 +110,20 @@ pub fn SftpDrawer(
                             );
                             if let Ok(val) = document::eval(&js).await {
                                 if val.get("ok").and_then(serde_json::Value::as_bool).unwrap_or(false) {
-                                    ctx.show_info("File streamed to target via SFTP");
+                                    ctx.show_info("文件已通过 SFTP 流式上传至目标主机");
                                     load_dir(dir);
                                 } else {
                                     let msg = val
                                         .get("error")
                                         .or_else(|| val.get("text"))
                                         .and_then(serde_json::Value::as_str)
-                                        .unwrap_or("Upload failed");
+                                        .unwrap_or("上传失败");
                                     ctx.show_error(msg.to_string());
                                 }
                             }
                         });
                     },
-                    "Upload"
+                    "上传"
                 }
             }
 
@@ -133,9 +133,9 @@ pub fn SftpDrawer(
 
             div { style: "flex: 1; overflow-y: auto; padding: 8px;",
                 if *loading.read() {
-                    div { style: "padding: 20px; text-align: center; color: var(--text-muted);", "Loading remote directory..." }
+                    div { style: "padding: 20px; text-align: center; color: var(--text-muted);", "正在加载远端目录..." }
                 } else if entries.read().is_empty() {
-                    div { style: "padding: 20px; text-align: center; color: var(--text-muted);", "Directory is empty" }
+                    div { style: "padding: 20px; text-align: center; color: var(--text-muted);", "当前目录为空" }
                 } else {
                     for entry in entries.read().iter() {
                         {
@@ -160,7 +160,7 @@ pub fn SftpDrawer(
                                         div {
                                             class: "pk-mono",
                                             style: "font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
-                                            if is_dir { "[DIR] {entry.name}" } else { "{entry.name}" }
+                                            if is_dir { "[目录] {entry.name}" } else { "{entry.name}" }
                                         }
                                         div { style: "font-size: 11px; color: var(--text-muted);", "{entry.size} B · {entry.permissions}" }
                                     }
@@ -170,7 +170,7 @@ pub fn SftpDrawer(
                                                 href: "{dl_url}",
                                                 target: "_blank",
                                                 class: "pk-btn pk-btn-sm",
-                                                "DL"
+                                                "下载"
                                             }
                                         }
                                         button {
@@ -181,14 +181,14 @@ pub fn SftpDrawer(
                                                 spawn(async move {
                                                     match api_client::sftp_rm(asset_id, account_id, &p).await {
                                                         Ok(_) => {
-                                                            ctx.show_info(format!("Removed {p}"));
+                                                            ctx.show_info(format!("已删除 {p}"));
                                                             load_dir(cur);
                                                         }
                                                         Err(e) => ctx.show_error(e.to_string()),
                                                     }
                                                 });
                                             },
-                                            "Del"
+                                            "删除"
                                         }
                                     }
                                 }

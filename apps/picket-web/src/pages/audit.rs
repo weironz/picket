@@ -32,27 +32,27 @@ pub fn AuditLivePage() -> Element {
             div { class: "pk-page",
                 div { class: "pk-page-header",
                     div {
-                        h1 { class: "pk-page-title", "Live Active Sessions" }
-                        p { class: "pk-page-desc", "Monitor live SSH sessions in real time, attach read-only Live Watch, or broadcast instant cluster kill." }
+                        h1 { class: "pk-page-title", "在线会话实时监控墙" }
+                        p { class: "pk-page-desc", "实时掌握全平台活跃运维会话，支持零侵入管理员只读旁路围观与毫秒级跨节点一键强踢。" }
                     }
-                    button { class: "pk-btn", onclick: move |_| reload(), "Refresh" }
+                    button { class: "pk-btn", onclick: move |_| reload(), "刷新列表" }
                 }
 
                 div { class: "pk-card",
                     if sessions.read().is_empty() {
                         div { style: "padding: 24px; text-align: center; color: var(--text-muted);",
-                            "No active sessions right now."
+                            "当前暂无活跃的在线会话。"
                         }
                     } else {
                         table { class: "pk-table",
                             thead {
                                 tr {
-                                    th { "Operator" }
-                                    th { "Target Asset" }
-                                    th { "Source" }
-                                    th { "Client IP" }
-                                    th { "Started" }
-                                    th { "Actions" }
+                                    th { "操作人" }
+                                    th { "目标资产账号" }
+                                    th { "客户端来源" }
+                                    th { "来源 IP" }
+                                    th { "开始时间" }
+                                    th { "实时管控" }
                                 }
                             }
                             tbody {
@@ -72,22 +72,22 @@ pub fn AuditLivePage() -> Element {
                                                     button {
                                                         class: "pk-btn pk-btn-primary pk-btn-sm",
                                                         onclick: move |_| watching.set(Some(s_watch.clone())),
-                                                        "Live Watch"
+                                                        "实时围观"
                                                     }
                                                     button {
                                                         class: "pk-btn pk-btn-danger pk-btn-sm",
                                                         onclick: move |_| {
                                                             spawn(async move {
-                                                                match api_client::terminate_session(sid, "Terminated from Live Sessions console").await {
+                                                                match api_client::terminate_session(sid, "管理员通过实时监控墙强制断开").await {
                                                                     Ok(_) => {
-                                                                        ctx.show_info("Broadcasted cluster KillSession");
+                                                                        ctx.show_info("已广播强制断连指令 (PG NOTIFY)");
                                                                         reload();
                                                                     }
                                                                     Err(e) => ctx.show_error(e.message),
                                                                 }
                                                             });
                                                         },
-                                                        "Force Kill"
+                                                        "强制断开"
                                                     }
                                                 }
                                             }
@@ -104,7 +104,7 @@ pub fn AuditLivePage() -> Element {
                         div { class: "pk-modal",
                             div { style: "padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;",
                                 div {
-                                    span { class: "pk-badge pk-badge-amber", style: "margin-right: 8px;", "READ-ONLY LIVE WATCH" }
+                                    span { class: "pk-badge pk-badge-amber", style: "margin-right: 8px;", "只读实时围观中" }
                                     span { class: "pk-mono", "{target.username} -> {target.os_username}@{target.asset_name}" }
                                 }
                                 div { style: "display: flex; gap: 8px;",
@@ -113,17 +113,17 @@ pub fn AuditLivePage() -> Element {
                                         onclick: move |_| {
                                             let sid = target.id;
                                             spawn(async move {
-                                                let _ = api_client::terminate_session(sid, "Killed during live watch").await;
+                                                let _ = api_client::terminate_session(sid, "管理员在实时围观中强制终止会话").await;
                                                 watching.set(None);
                                                 reload();
                                             });
                                         },
-                                        "Force Kill"
+                                        "立即强踢"
                                     }
                                     button {
                                         class: "pk-btn pk-btn-sm",
                                         onclick: move |_| watching.set(None),
-                                        "Close"
+                                        "关闭窗口"
                                     }
                                 }
                             }
@@ -179,24 +179,24 @@ pub fn AuditHistoryPage() -> Element {
             div { class: "pk-page",
                 div { class: "pk-page-header",
                     div {
-                        h1 { class: "pk-page-title", "Audit History, Command Search & Replay" }
-                        p { class: "pk-page-desc", "PostgreSQL GIN full-text search across every command and SHA-256 verified asciinema v2 playback." }
+                        h1 { class: "pk-page-title", "历史审计、全文命令检索与录像回放" }
+                        p { class: "pk-page-desc", "基于 PostgreSQL GIN 全文索引秒级检索历史命令，并支持 SHA-256 完整性防篡改校验的无损录像回放。" }
                     }
                     div { style: "display: flex; gap: 6px;",
                         button {
                             class: if tab.read().as_str() == "sessions" { "pk-btn pk-btn-primary pk-btn-sm" } else { "pk-btn pk-btn-sm" },
                             onclick: move |_| tab.set("sessions".to_string()),
-                            "Sessions"
+                            "历史会话"
                         }
                         button {
                             class: if tab.read().as_str() == "commands" { "pk-btn pk-btn-primary pk-btn-sm" } else { "pk-btn pk-btn-sm" },
                             onclick: move |_| tab.set("commands".to_string()),
-                            "Command Search"
+                            "全文命令检索"
                         }
                         button {
                             class: if tab.read().as_str() == "events" { "pk-btn pk-btn-primary pk-btn-sm" } else { "pk-btn pk-btn-sm" },
                             onclick: move |_| tab.set("events".to_string()),
-                            "Audit Events"
+                            "安全审计事件"
                         }
                     }
                 }
@@ -206,35 +206,35 @@ pub fn AuditHistoryPage() -> Element {
                         table { class: "pk-table",
                             thead {
                                 tr {
-                                    th { "Operator" }
-                                    th { "Target" }
-                                    th { "Status" }
-                                    th { "Client IP" }
-                                    th { "Started" }
-                                    th { "Replay" }
+                                    th { "操作人" }
+                                    th { "目标资产账号" }
+                                    th { "会话状态" }
+                                    th { "来源 IP" }
+                                    th { "开始时间" }
+                                    th { "录像回放" }
                                 }
                             }
                             tbody {
                                 for sess in sessions.read().iter() {
                                     {
-                                        let badge = match sess.status {
-                                            SessionStatus::Active => "pk-badge pk-badge-green",
-                                            SessionStatus::Terminated => "pk-badge pk-badge-red",
-                                            SessionStatus::Closed => "pk-badge pk-badge-slate",
+                                        let (badge, status_label) = match sess.status {
+                                            SessionStatus::Active => ("pk-badge pk-badge-green", "进行中"),
+                                            SessionStatus::Terminated => ("pk-badge pk-badge-red", "已强踢"),
+                                            SessionStatus::Closed => ("pk-badge pk-badge-slate", "已结束"),
                                         };
                                         let started_str = sess.started_at.format("%Y-%m-%d %H:%M:%S").to_string();
                                         rsx! {
                                             tr { key: "{sess.id}",
                                                 td { style: "font-weight: 600;", "{sess.username}" }
                                                 td { class: "pk-mono", "{sess.os_username}@{sess.asset_name}" }
-                                                td { span { class: "{badge}", "{sess.status.as_str()}" } }
+                                                td { span { class: "{badge}", "{status_label}" } }
                                                 td { class: "pk-mono", "{sess.client_ip}" }
                                                 td { class: "pk-mono", "{started_str}" }
                                                 td {
                                                     Link {
                                                         to: Route::AuditSessionReplay { id: sess.id.to_string() },
                                                         class: "pk-btn pk-btn-primary pk-btn-sm",
-                                                        if sess.has_recording { "Play Recording" } else { "Inspect" }
+                                                        if sess.has_recording { "播放录像" } else { "查看详情" }
                                                     }
                                                 }
                                             }
@@ -251,31 +251,32 @@ pub fn AuditHistoryPage() -> Element {
                                 class: "pk-input pk-mono",
                                 value: "{search_q}",
                                 oninput: move |e| search_q.set(e.value()),
-                                placeholder: "Search executed commands across all sessions (e.g. rm, whoami, chmod)...",
+                                placeholder: "全文检索所有历史会话执行过的命令（如 rm、whoami、chmod）...",
                             }
                             button {
                                 class: "pk-btn pk-btn-primary",
                                 onclick: move |_| load_commands(search_q.read().clone()),
-                                "Search"
+                                "检索"
                             }
                         }
                         table { class: "pk-table",
                             thead {
                                 tr {
-                                    th { "Timestamp" }
-                                    th { "Channel" }
-                                    th { "Command" }
-                                    th { "Risk Action" }
-                                    th { "Session" }
+                                    th { "执行时间" }
+                                    th { "通道" }
+                                    th { "命令内容" }
+                                    th { "风控处置" }
+                                    th { "关联录像" }
                                 }
                             }
                             tbody {
                                 for cmd in commands.read().iter() {
                                     {
-                                        let risk_badge = match cmd.risk_action.as_str() {
-                                            "block" | "terminate_session" => "pk-badge pk-badge-red",
-                                            "audit_high" => "pk-badge pk-badge-amber",
-                                            _ => "pk-badge pk-badge-slate",
+                                        let (risk_badge, action_label) = match cmd.risk_action.as_str() {
+                                            "block" => ("pk-badge pk-badge-red", "已拦截"),
+                                            "terminate_session" => ("pk-badge pk-badge-red", "已断连"),
+                                            "audit_high" => ("pk-badge pk-badge-amber", "高危"),
+                                            _ => ("pk-badge pk-badge-slate", "放行"),
                                         };
                                         let exec_str = cmd.executed_at.format("%Y-%m-%d %H:%M:%S").to_string();
                                         rsx! {
@@ -283,12 +284,12 @@ pub fn AuditHistoryPage() -> Element {
                                                 td { class: "pk-mono", "{exec_str}" }
                                                 td { span { class: "pk-badge pk-badge-blue", "{cmd.channel_type.as_str()}" } }
                                                 td { class: "pk-mono", "{cmd.command_text}" }
-                                                td { span { class: "{risk_badge}", "{cmd.risk_action}" } }
+                                                td { span { class: "{risk_badge}", "{action_label}" } }
                                                 td {
                                                     Link {
                                                         to: Route::AuditSessionReplay { id: cmd.session_id.to_string() },
                                                         class: "pk-btn pk-btn-sm",
-                                                        "Jump to Replay"
+                                                        "跳转回放"
                                                     }
                                                 }
                                             }
@@ -303,11 +304,11 @@ pub fn AuditHistoryPage() -> Element {
                         table { class: "pk-table",
                             thead {
                                 tr {
-                                    th { "Occurred At" }
-                                    th { "Event Type" }
-                                    th { "Target" }
-                                    th { "Client IP" }
-                                    th { "Decision" }
+                                    th { "发生时间" }
+                                    th { "事件类型" }
+                                    th { "目标对象" }
+                                    th { "来源 IP" }
+                                    th { "裁决结果" }
                                 }
                             }
                             tbody {
@@ -325,7 +326,7 @@ pub fn AuditHistoryPage() -> Element {
                                                 td {
                                                     span {
                                                         class: if ev.decision == "deny" { "pk-badge pk-badge-red" } else { "pk-badge pk-badge-green" },
-                                                        "{ev.decision}"
+                                                        if ev.decision == "deny" { "拒绝" } else { "允许" }
                                                     }
                                                 }
                                             }
@@ -362,7 +363,7 @@ pub fn AuditSessionReplayPage(id: String) -> Element {
                 }
                 match api_client::fetch_recording_cast(sid).await {
                     Ok(cast) => cast_text.set(cast),
-                    Err(e) => ctx.show_error(format!("Recording unavailable: {}", e.message)),
+                    Err(e) => ctx.show_error(format!("无法读取会话录像：{}", e.message)),
                 }
             }
             loading.set(false);
@@ -374,18 +375,18 @@ pub fn AuditSessionReplayPage(id: String) -> Element {
             div { class: "pk-page",
                 div { class: "pk-page-header",
                     div {
-                        h1 { class: "pk-page-title", "Session Recording Replay" }
+                        h1 { class: "pk-page-title", "会话无损录像回放" }
                         if let Some(s) = session.read().as_ref() {
                             p { class: "pk-page-desc pk-mono",
                                 "{s.username} -> {s.os_username}@{s.asset_name} · {s.client_ip} · {s.status.as_str()}"
                             }
                         }
                     }
-                    Link { to: Route::AuditHistory {}, class: "pk-btn", "Back to History" }
+                    Link { to: Route::AuditHistory {}, class: "pk-btn", "返回历史审计" }
                 }
 
                 if *loading.read() {
-                    div { class: "pk-card", "Verifying SHA-256 checksum & loading asciinema v2 recording..." }
+                    div { class: "pk-card", "正在校验 SHA-256 防篡改摘要并解码 Asciinema v2 录像流..." }
                 } else {
                     CastPlayer {
                         cast_ndjson: cast_text.read().clone(),

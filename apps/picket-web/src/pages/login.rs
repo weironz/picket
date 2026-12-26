@@ -38,7 +38,7 @@ pub fn LoginPage() -> Element {
                     if resp.mfa_required {
                         need_mfa.set(true);
                     } else {
-                        ctx.show_info("Signed in to Picket");
+                        ctx.show_info("已安全登录 Picket 零信任堡垒机");
                         navigator.push(Route::Workspace {});
                     }
                 }
@@ -58,7 +58,7 @@ pub fn LoginPage() -> Element {
             match api_client::totp_verify(&VerifyTotpRequest { code }).await {
                 Ok(_) => {
                     ctx.mfa_required.set(false);
-                    ctx.show_info("MFA verified");
+                    ctx.show_info("双因素 MFA 校验通过");
                     navigator.push(Route::Workspace {});
                 }
                 Err(err) => error_msg.set(Some(err.message)),
@@ -74,7 +74,7 @@ pub fn LoginPage() -> Element {
                     div { class: "pk-brand-badge", style: "width: 38px; height: 38px; font-size: 18px;", "P" }
                     div {
                         h1 { style: "margin: 0; font-size: 20px; font-weight: 700;", "Picket PAM" }
-                        p { style: "margin: 2px 0 0; font-size: 12px; color: var(--text-muted);", "Pure-Rust Zero-Trust Privileged Access" }
+                        p { style: "margin: 2px 0 0; font-size: 12px; color: var(--text-muted);", "纯 Rust 零信任特权访问控制平台" }
                     }
                 }
 
@@ -86,7 +86,7 @@ pub fn LoginPage() -> Element {
 
                 if !*need_mfa.read() {
                     div { class: "pk-field",
-                        label { class: "pk-label", "Username" }
+                        label { class: "pk-label", "用户名" }
                         input {
                             class: "pk-input",
                             value: "{username}",
@@ -95,22 +95,22 @@ pub fn LoginPage() -> Element {
                         }
                     }
                     div { class: "pk-field",
-                        label { class: "pk-label", "Password" }
+                        label { class: "pk-label", "登录密码" }
                         input {
                             class: "pk-input",
                             r#type: "password",
                             value: "{password}",
                             oninput: move |e| password.set(e.value()),
-                            placeholder: "Enter password",
+                            placeholder: "请输入密码",
                         }
                     }
                     div { class: "pk-field",
-                        label { class: "pk-label", "TOTP Code (if MFA enabled)" }
+                        label { class: "pk-label", "动态口令 TOTP（如已开启 MFA）" }
                         input {
                             class: "pk-input pk-mono",
                             value: "{totp_code}",
                             oninput: move |e| totp_code.set(e.value()),
-                            placeholder: "6-digit authenticator code (optional)",
+                            placeholder: "6 位动态验证码（选填）",
                         }
                     }
                     button {
@@ -118,19 +118,19 @@ pub fn LoginPage() -> Element {
                         style: "width: 100%; margin-top: 6px; padding: 10px;",
                         disabled: *submitting.read(),
                         onclick: on_login,
-                        if *submitting.read() { "Authenticating..." } else { "Sign In" }
+                        if *submitting.read() { "正在认证..." } else { "安全登录" }
                     }
                     if *oidc_enabled.read() {
                         a {
                             href: "/api/v1/auth/oidc/login",
                             class: "pk-btn",
                             style: "width: 100%; margin-top: 10px; padding: 9px;",
-                            "Sign in with Enterprise OIDC SSO"
+                            "使用企业 OIDC 单点登录"
                         }
                     }
                 } else {
                     div { class: "pk-field",
-                        label { class: "pk-label", "Two-Factor Verification Code" }
+                        label { class: "pk-label", "请输入 6 位 TOTP 双因素验证码" }
                         input {
                             class: "pk-input pk-mono",
                             value: "{totp_code}",
@@ -143,7 +143,7 @@ pub fn LoginPage() -> Element {
                         style: "width: 100%; padding: 10px;",
                         disabled: *submitting.read(),
                         onclick: on_verify_mfa,
-                        "Verify TOTP & Continue"
+                        "验证 MFA 并进入控制台"
                     }
                 }
             }
@@ -164,29 +164,29 @@ pub fn ProfilePage() -> Element {
             div { class: "pk-page",
                 div { class: "pk-page-header",
                     div {
-                        h1 { class: "pk-page-title", "Account & MFA Security" }
-                        p { class: "pk-page-desc", "Manage your profile identity and Vault-sealed TOTP two-factor authentication." }
+                        h1 { class: "pk-page-title", "个人安全与 MFA 双因素认证" }
+                        p { class: "pk-page-desc", "查看当前身份归属并绑定经 Vault 信封加密托管的 TOTP 动态口令。" }
                     }
                 }
 
                 div { class: "pk-grid-2",
                     div { class: "pk-card",
-                        h3 { style: "margin-top: 0;", "Identity Summary" }
+                        h3 { style: "margin-top: 0;", "当前身份信息" }
                         if let Some(u) = user {
                             {
                                 let groups_str = u.groups.join(", ");
                                 rsx! {
                                     div { style: "display: flex; flex-direction: column; gap: 8px; font-size: 13px;",
-                                        div { "Username: ", span { class: "pk-mono", "{u.username}" } }
-                                        div { "Role: ", span { class: "pk-badge pk-badge-blue", "{u.role.as_str()}" } }
-                                        div { "Principal Type: ", span { class: "pk-badge pk-badge-slate", "{u.principal_type.as_str()}" } }
-                                        div { "Groups: ", span { class: "pk-mono", "{groups_str}" } }
+                                        div { "用户名：", span { class: "pk-mono", "{u.username}" } }
+                                        div { "平台角色：", span { class: "pk-badge pk-badge-blue", "{u.role.as_str()}" } }
+                                        div { "主体类型：", span { class: "pk-badge pk-badge-slate", "{u.principal_type.as_str()}" } }
+                                        div { "所属用户组：", span { class: "pk-mono", "{groups_str}" } }
                                         div {
-                                            "TOTP MFA: ",
+                                            "TOTP 双因素：",
                                             if u.totp_enabled {
-                                                span { class: "pk-badge pk-badge-green", "Enabled" }
+                                                span { class: "pk-badge pk-badge-green", "已启用" }
                                             } else {
-                                                span { class: "pk-badge pk-badge-amber", "Not Bound" }
+                                                span { class: "pk-badge pk-badge-amber", "未绑定" }
                                             }
                                         }
                                     }
@@ -196,9 +196,9 @@ pub fn ProfilePage() -> Element {
                     }
 
                     div { class: "pk-card",
-                        h3 { style: "margin-top: 0;", "Bind TOTP Authenticator" }
+                        h3 { style: "margin-top: 0;", "绑定 TOTP 身份验证器" }
                         p { style: "font-size: 12px; color: var(--text-secondary);",
-                            "Generate a Vault-sealed TOTP seed and verify a 6-digit code from Google Authenticator / 1Password."
+                            "生成随机 TOTP 种子（Vault 加密入库），在 Google Authenticator / 1Password / 微软验证器中添加后输入 6 位码即可激活。"
                         }
                         button {
                             class: "pk-btn pk-btn-primary",
@@ -210,21 +210,21 @@ pub fn ProfilePage() -> Element {
                                     }
                                 });
                             },
-                            "Generate New TOTP Seed"
+                            "生成新的 TOTP 密钥"
                         }
 
                         if let Some(info) = setup_info.read().as_ref() {
                             div { style: "margin-top: 14px;",
-                                div { class: "pk-label", "Base32 Secret" }
+                                div { class: "pk-label", "Base32 密钥" }
                                 div { class: "pk-code-box", "{info.secret_base32}" }
-                                div { class: "pk-label", style: "margin-top: 10px;", "otpauth:// Provisioning URI" }
+                                div { class: "pk-label", style: "margin-top: 10px;", "otpauth:// 绑定 URI" }
                                 div { class: "pk-code-box", "{info.otpauth_uri}" }
                                 div { style: "display: flex; gap: 8px; margin-top: 12px;",
                                     input {
                                         class: "pk-input pk-mono",
                                         value: "{verify_code}",
                                         oninput: move |e| verify_code.set(e.value()),
-                                        placeholder: "Enter 6-digit code to activate",
+                                        placeholder: "输入 6 位动态验证码完成绑定",
                                     }
                                     button {
                                         class: "pk-btn pk-btn-primary",
@@ -233,7 +233,7 @@ pub fn ProfilePage() -> Element {
                                             spawn(async move {
                                                 match api_client::totp_verify(&VerifyTotpRequest { code }).await {
                                                     Ok(_) => {
-                                                        ctx.show_info("TOTP MFA activated!");
+                                                        ctx.show_info("TOTP 双因素认证已激活！");
                                                         if let Ok(me) = api_client::me().await {
                                                             ctx.current_user.set(me.user);
                                                         }
@@ -242,7 +242,7 @@ pub fn ProfilePage() -> Element {
                                                 }
                                             });
                                         },
-                                        "Verify & Enable"
+                                        "校验并启用"
                                     }
                                 }
                             }

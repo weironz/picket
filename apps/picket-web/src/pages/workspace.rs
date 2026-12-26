@@ -32,7 +32,7 @@ pub fn WorkspacePage() -> Element {
         spawn(async move {
             match api_client::list_assets().await {
                 Ok(list) => assets.set(list),
-                Err(err) => ctx.show_error(format!("Failed to load assets: {}", err.message)),
+                Err(err) => ctx.show_error(format!("加载资产列表失败：{}", err.message)),
             }
         });
     });
@@ -58,9 +58,9 @@ pub fn WorkspacePage() -> Element {
                         ws_url: ticket.ws_url,
                     });
                     active_tab_id.set(Some(tab_id));
-                    ctx.show_info(format!("Connected to {title}"));
+                    ctx.show_info(format!("已建立审计终端连接：{title}"));
                 }
-                Err(err) => ctx.show_error(format!("Access denied: {}", err.message)),
+                Err(err) => ctx.show_error(format!("策略拒绝或建连失败：{}", err.message)),
             }
         });
     };
@@ -116,30 +116,35 @@ pub fn WorkspacePage() -> Element {
                                 class: "pk-input",
                                 value: "{filter}",
                                 oninput: move |e| filter.set(e.value()),
-                                placeholder: "Filter assets (env / host / name)...",
+                                placeholder: "快速检索资产（名称 / IP / 环境）...",
                             }
                         }
                         div { class: "pk-asset-tree",
                             if filtered_assets.is_empty() {
                                 div { style: "padding: 16px; color: var(--text-muted); font-size: 12px;",
-                                    "No matching assets. Add servers in Assets & Vault."
+                                    "暂无匹配资产，请前往「资产与凭据库」添加受管主机。"
                                 }
                             } else {
                                 for asset in filtered_assets {
                                     {
-                                        let env_badge = match asset.env.as_str() {
-                                            "prod" => "pk-badge pk-badge-red",
-                                            "staging" => "pk-badge pk-badge-amber",
-                                            _ => "pk-badge pk-badge-green",
+                                        let (env_badge, env_label) = match asset.env.as_str() {
+                                            "prod" => ("pk-badge pk-badge-red", "生产"),
+                                            "staging" => ("pk-badge pk-badge-amber", "预发"),
+                                            _ => ("pk-badge pk-badge-green", "开发"),
+                                        };
+                                        let auth_label = if asset.auth_mode.as_str() == "ssh_ca" {
+                                            "SSH CA 免密"
+                                        } else {
+                                            "Vault 凭据代填"
                                         };
                                         rsx! {
                                             div { key: "{asset.id}", class: "pk-asset-item",
                                                 div { style: "display: flex; align-items: center; justify-content: space-between; gap: 6px;",
                                                     span { style: "font-weight: 600; font-size: 13px;", "{asset.name}" }
-                                                    span { class: "{env_badge}", "{asset.env.as_str()}" }
+                                                    span { class: "{env_badge}", "{env_label}" }
                                                 }
                                                 div { class: "pk-mono", style: "font-size: 11px; color: var(--text-muted); margin-top: 2px;",
-                                                    "{asset.host}:{asset.port} · {asset.auth_mode.as_str()}"
+                                                    "{asset.host}:{asset.port} · {auth_label}"
                                                 }
                                                 div { style: "display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px;",
                                                     for acc in asset.accounts.iter() {
@@ -152,7 +157,7 @@ pub fn WorkspacePage() -> Element {
                                                                     key: "{acc.id}",
                                                                     class: "pk-btn pk-btn-sm",
                                                                     onclick: move |_| open_terminal_tab(a_clone.clone(), acc_id, os_u.clone()),
-                                                                    "SSH {acc.os_username}"
+                                                                    "连接 {acc.os_username}"
                                                                 }
                                                             }
                                                         }
@@ -177,7 +182,7 @@ pub fn WorkspacePage() -> Element {
                                     let cur = *show_sidebar.read();
                                     show_sidebar.set(!cur);
                                 },
-                                if *show_sidebar.read() { "Hide Tree" } else { "Show Tree" }
+                                if *show_sidebar.read() { "收起资产树" } else { "展开资产树" }
                             }
                             for t in current_tabs.iter() {
                                 {
@@ -212,7 +217,7 @@ pub fn WorkspacePage() -> Element {
                                     let cur = *split_mode.read();
                                     split_mode.set(!cur);
                                 },
-                                "Split View"
+                                "双屏并排"
                             }
                             button {
                                 class: if *show_sftp.read() { "pk-btn pk-btn-primary pk-btn-sm" } else { "pk-btn pk-btn-sm" },
@@ -221,24 +226,24 @@ pub fn WorkspacePage() -> Element {
                                     let cur = *show_sftp.read();
                                     show_sftp.set(!cur);
                                 },
-                                "SFTP Files"
+                                "SFTP 文件"
                             }
                         }
                     }
 
                     if visible_tabs.is_empty() {
                         div { style: "flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-muted); gap: 8px;",
-                            div { style: "font-size: 16px; color: var(--text-primary); font-weight: 600;", "Zero-Trust SSH Terminal Workspace" }
-                            div { style: "font-size: 13px;", "Select an asset account on the left to open an audited ephemeral CA / Vault SSH session." }
+                            div { style: "font-size: 16px; color: var(--text-primary); font-weight: 600;", "零信任多标签 SSH 运维工作台" }
+                            div { style: "font-size: 13px;", "点击左侧任意资产账号即可一键打开全功能 xterm.js 终端（支持 vim / htop / 真彩 ANSI / 实时审计录像）。" }
                         }
                     } else {
                         div {
                             class: "{grid_class}",
                             for vt in visible_tabs {
                                 div { key: "{vt.tab_id}", style: "display: flex; flex-direction: column; min-height: 0; background: #05080f;",
-                                    div { style: "padding: 4px 10px; background: #0a101d; border-bottom: 1px solid var(--border); font-size: 11px; color: var(--text-secondary); display: flex; justify-content: space-between;",
+                                    div { style: "padding: 4px 10px; background: #0a101d; border-bottom: 1px solid var(--border); font-size: 11px; color: var(--text-secondary); display: flex; justify-content: space-between; align-items: center;",
                                         span { class: "pk-mono", "{vt.title}" }
-                                        span { class: "pk-badge pk-badge-green", "Audited PTY" }
+                                        span { class: "pk-badge pk-badge-green", "xterm.js · 审计录制中" }
                                     }
                                     XtermCanvas {
                                         container_id: vt.tab_id.clone(),

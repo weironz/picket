@@ -16,10 +16,13 @@ pub struct AppContext {
     pub mfa_required: Signal<bool>,
     pub auth_checked: Signal<bool>,
     pub toast: Signal<Option<ToastMessage>>,
+    pub toast_seq: Signal<u64>,
 }
 
 impl AppContext {
     pub fn show_info(&mut self, msg: impl Into<String>) {
+        let next = *self.toast_seq.read() + 1;
+        self.toast_seq.set(next);
         self.toast.set(Some(ToastMessage {
             text: msg.into(),
             is_error: false,
@@ -27,6 +30,8 @@ impl AppContext {
     }
 
     pub fn show_error(&mut self, msg: impl Into<String>) {
+        let next = *self.toast_seq.read() + 1;
+        self.toast_seq.set(next);
         self.toast.set(Some(ToastMessage {
             text: msg.into(),
             is_error: true,
@@ -55,57 +60,57 @@ pub fn ConsoleShell(active: String, children: Element) -> Element {
                         div { class: "pk-brand-badge", "P" }
                         div {
                             div { class: "pk-brand-title", "Picket" }
-                            div { class: "pk-brand-sub", "Zero-Trust PAM v0.1" }
+                            div { class: "pk-brand-sub", "零信任堡垒机 v0.1" }
                         }
                     }
                     nav { class: "pk-nav",
-                        div { class: "pk-nav-section", "Operations" }
+                        div { class: "pk-nav-section", "运维连接" }
                         Link {
                             to: Route::Workspace {},
                             class: if active == "workspace" { "pk-nav-item active" } else { "pk-nav-item" },
-                            "Terminal Workspace"
+                            "终端工作台"
                         }
                         Link {
                             to: Route::Assets {},
                             class: if active == "assets" { "pk-nav-item active" } else { "pk-nav-item" },
-                            "Assets & Vault"
+                            "资产与凭据库"
                         }
                         Link {
                             to: Route::SettingsCa {},
                             class: if active == "ca" { "pk-nav-item active" } else { "pk-nav-item" },
-                            "SSH User CA"
+                            "SSH 用户 CA"
                         }
 
                         if is_admin {
-                            div { class: "pk-nav-section", "Zero-Trust Control" }
+                            div { class: "pk-nav-section", "零信任治理" }
                             Link {
                                 to: Route::Users {},
                                 class: if active == "users" { "pk-nav-item active" } else { "pk-nav-item" },
-                                "Users & Groups"
+                                "用户与用户组"
                             }
                             Link {
                                 to: Route::Policies {},
                                 class: if active == "policies" { "pk-nav-item active" } else { "pk-nav-item" },
-                                "Cedar Policies"
+                                "Cedar 策略引擎"
                             }
                             Link {
                                 to: Route::RiskRules {},
                                 class: if active == "risk-rules" { "pk-nav-item active" } else { "pk-nav-item" },
-                                "Command Risk Rules"
+                                "高危命令风控"
                             }
                         }
 
                         if is_auditor {
-                            div { class: "pk-nav-section", "Audit & Replay" }
+                            div { class: "pk-nav-section", "审计与回放" }
                             Link {
                                 to: Route::AuditLive {},
                                 class: if active == "audit-live" { "pk-nav-item active" } else { "pk-nav-item" },
-                                "Live Sessions"
+                                "在线会话监控"
                             }
                             Link {
                                 to: Route::AuditHistory {},
                                 class: if active == "audit-history" { "pk-nav-item active" } else { "pk-nav-item" },
-                                "History & Replay"
+                                "历史审计与回放"
                             }
                         }
                     }
@@ -113,25 +118,34 @@ pub fn ConsoleShell(active: String, children: Element) -> Element {
 
                 div { class: "pk-sidebar-footer",
                     if let Some(u) = user {
-                        Link {
-                            to: Route::Profile {},
-                            style: "min-width: 0; flex: 1;",
-                            div { style: "font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis;", "{u.username}" }
-                            div { style: "font-size: 11px; color: var(--text-muted);", "{u.role.as_str()} · MFA" }
-                        }
-                        button {
-                            class: "pk-btn pk-btn-sm",
-                            onclick: move |_| {
-                                spawn(async move {
-                                    let _ = api_client::logout().await;
-                                    ctx.current_user.set(None);
-                                    navigator.push(Route::Login {});
-                                });
-                            },
-                            "Exit"
+                        {
+                            let role_label = match u.role {
+                                UserRole::Admin => "管理员",
+                                UserRole::Auditor => "审计员",
+                                UserRole::Member => "运维成员",
+                            };
+                            rsx! {
+                                Link {
+                                    to: Route::Profile {},
+                                    style: "min-width: 0; flex: 1;",
+                                    div { style: "font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis;", "{u.username}" }
+                                    div { style: "font-size: 11px; color: var(--text-muted);", "{role_label} · MFA 安全" }
+                                }
+                                button {
+                                    class: "pk-btn pk-btn-sm",
+                                    onclick: move |_| {
+                                        spawn(async move {
+                                            let _ = api_client::logout().await;
+                                            ctx.current_user.set(None);
+                                            navigator.push(Route::Login {});
+                                        });
+                                    },
+                                    "退出"
+                                }
+                            }
                         }
                     } else {
-                        Link { to: Route::Login {}, class: "pk-btn pk-btn-primary pk-btn-sm", "Sign In" }
+                        Link { to: Route::Login {}, class: "pk-btn pk-btn-primary pk-btn-sm", "登录" }
                     }
                 }
             }

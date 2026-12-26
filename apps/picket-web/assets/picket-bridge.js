@@ -1,10 +1,35 @@
-// Picket Browser Terminal (TerminalWsFrame 0x00/0x01/0x02), SFTP Upload & Asciinema v2 Replay Bridge
+// Picket Offline xterm.js + TerminalWsFrame (0x00/0x01/0x02) + SFTP Upload + Asciinema v2 Truecolor Replay Bridge
 (function () {
   if (window.PicketBridge) return;
 
   const sessions = new Map();
+  const replayTerms = new Map();
   const textEnc = new TextEncoder();
   const textDec = new TextDecoder("utf-8", { fatal: false });
+
+  const XTERM_THEME = {
+    background: "#05080f",
+    foreground: "#e2e8f0",
+    cursor: "#10b981",
+    cursorAccent: "#05080f",
+    selectionBackground: "rgba(16, 185, 129, 0.32)",
+    black: "#0f172a",
+    red: "#f87171",
+    green: "#34d399",
+    yellow: "#fbbf24",
+    blue: "#60a5fa",
+    magenta: "#c084fc",
+    cyan: "#22d3ee",
+    white: "#e2e8f0",
+    brightBlack: "#475569",
+    brightRed: "#fca5a5",
+    brightGreen: "#6ee7b7",
+    brightYellow: "#fde047",
+    brightBlue: "#93c5fd",
+    brightMagenta: "#d8b4fe",
+    brightCyan: "#67e8f9",
+    brightWhite: "#f8fafc",
+  };
 
   function buildWsUrl(path) {
     if (path.startsWith("ws://") || path.startsWith("wss://")) return path;
@@ -41,42 +66,59 @@
     );
   }
 
-  function mountTerminal(containerId, wsPath, readOnly) {
+  async function waitForXterm(maxMs) {
+    const deadline = Date.now() + (maxMs || 1500);
+    while (typeof window.Terminal !== "function" && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    return typeof window.Terminal === "function";
+  }
+
+  async function mountTerminal(containerId, wsPath, readOnly) {
     unmountTerminal(containerId);
     const el = document.getElementById(containerId);
     if (!el) return;
     el.innerHTML = "";
 
+    const hasXterm = await waitForXterm(1500);
     const ws = new WebSocket(buildWsUrl(wsPath));
     ws.binaryType = "arraybuffer";
 
     let writer = null;
     let cleanup = () => {};
+    let getSize = () => ({ cols: 120, rows: 36 });
 
-    if (typeof window.Terminal === "function") {
+    if (hasXterm) {
       const term = new window.Terminal({
         cursorBlink: !readOnly,
         disableStdin: !!readOnly,
-        fontFamily: '"JetBrains Mono", "Fira Code", monospace',
-        fontSize: 13,
-        theme: {
-          background: "#05080f",
-          foreground: "#e2e8f0",
-          cursor: "#10b981",
-          selectionBackground: "rgba(16, 185, 129, 0.3)",
-        },
+        scrollback: 10000,
+        convertEol: false,
+        fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace',
+        fontSize: 13.5,
+        lineHeight: 1.25,
+        theme: XTERM_THEME,
       });
+
       let fitAddon = null;
       if (window.FitAddon && typeof window.FitAddon.FitAddon === "function") {
         fitAddon = new window.FitAddon.FitAddon();
         term.loadAddon(fitAddon);
       }
+
       term.open(el);
-      if (fitAddon) {
-        try { fitAddon.fit(); } catch (_) {}
-      }
+      const doFit = () => {
+        if (fitAddon) {
+          try {
+            fitAddon.fit();
+          } catch (_) {}
+        }
+      };
+      doFit();
+      setTimeout(doFit, 60);
 
       if (!readOnly) {
+        term.focus();
         term.onData((data) => {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(encodeDataFrame(data));
@@ -90,19 +132,17 @@
       }
 
       const ro = new ResizeObserver(() => {
-        if (fitAddon) {
-          try { fitAddon.fit(); } catch (_) {}
-        }
+        doFit();
       });
       ro.observe(el);
 
+      getSize = () => ({ cols: term.cols || 120, rows: term.rows || 36 });
       writer = (chunk) => term.write(chunk);
       cleanup = () => {
         ro.disconnect();
         term.dispose();
       };
     } else {
-      // Zero-dependency fallback terminal renderer (works 100% air-gapped without CDN)
       const pre = document.createElement("pre");
       pre.className = "pk-term-fallback-out";
       el.appendChild(pre);
@@ -112,10 +152,10 @@
         bar.className = "pk-term-fallback-bar";
         const input = document.createElement("input");
         input.className = "pk-input pk-mono";
-        input.placeholder = "Type command and press Enter (binary WebSocket 0x00)...";
+        input.placeholder = "输入命令并按回车发送...";
         const sendBtn = document.createElement("button");
         sendBtn.className = "pk-btn pk-btn-primary pk-btn-sm";
-        sendBtn.textContent = "Send";
+        sendBtn.textContent = "发送";
 
         const sendLine = () => {
           if (ws.readyState === WebSocket.OPEN) {
@@ -147,7 +187,8 @@
 
     ws.onopen = () => {
       if (!readOnly) {
-        ws.send(encodeResizeFrame(120, 36));
+        const { cols, rows } = getSize();
+        ws.send(encodeResizeFrame(cols, rows));
       }
     };
 
@@ -164,9 +205,9 @@
             const sig = JSON.parse(textDec.decode(body));
             emitControl(containerId, sig);
             if (sig.type === "session_terminated") {
-              writer(`\r\n\x1b[1;31m[PICKET] Disconnected: ${sig.reason || "terminated"}\x1b[0m\r\n`);
+              writer(`\r\n\x1b[1;31m[PICKET] 会话已断开：${sig.reason || "已终止"}\x1b[0m\r\n`);
             } else if (sig.type === "error") {
-              writer(`\r\n\x1b[1;31m[PICKET ERROR] ${sig.message || "error"}\x1b[0m\r\n`);
+              writer(`\r\n\x1b[1;31m[PICKET 错误] ${sig.message || "连接异常"}\x1b[0m\r\n`);
             }
           } catch (_) {}
         }
@@ -176,7 +217,7 @@
     };
 
     ws.onclose = () => {
-      writer("\r\n[Connection closed]\r\n");
+      writer("\r\n\x1b[2m[连接已关闭]\x1b[0m\r\n");
     };
 
     sessions.set(containerId, { ws, cleanup });
@@ -215,7 +256,7 @@
   async function uploadSftpFile(assetId, accountId, dirPath, inputId) {
     const input = document.getElementById(inputId);
     if (!input || !input.files || input.files.length === 0) {
-      return { ok: false, error: "Please select a file first" };
+      return { ok: false, error: "请先选择要上传的文件" };
     }
     const fd = new FormData();
     for (const file of input.files) {
@@ -237,11 +278,20 @@
     if (!el) return 0;
     const lines = (castText || "").split("\n").filter((l) => l.trim().length > 0);
     if (lines.length === 0) {
-      el.textContent = "(Empty recording)";
+      el.textContent = "（录像内容为空）";
       return 0;
     }
+
     let maxSec = 0;
     let out = "";
+    let cols = 120;
+    let rows = 32;
+    try {
+      const hdr = JSON.parse(lines[0]);
+      if (hdr && hdr.width) cols = Number(hdr.width) || 120;
+      if (hdr && hdr.height) rows = Number(hdr.height) || 32;
+    } catch (_) {}
+
     for (let i = 1; i < lines.length; i++) {
       try {
         const ev = JSON.parse(lines[i]);
@@ -254,9 +304,51 @@
         }
       } catch (_) {}
     }
-    el.textContent = stripAnsi(out);
-    el.scrollTop = el.scrollHeight;
+
+    if (typeof window.Terminal === "function") {
+      let entry = replayTerms.get(containerId);
+      if (!entry || entry.el !== el) {
+        if (entry) {
+          try { entry.term.dispose(); } catch (_) {}
+        }
+        el.innerHTML = "";
+        const term = new window.Terminal({
+          cols,
+          rows,
+          disableStdin: true,
+          cursorBlink: false,
+          convertEol: false,
+          fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, monospace',
+          fontSize: 13,
+          theme: XTERM_THEME,
+        });
+        let fitAddon = null;
+        if (window.FitAddon && typeof window.FitAddon.FitAddon === "function") {
+          fitAddon = new window.FitAddon.FitAddon();
+          term.loadAddon(fitAddon);
+        }
+        term.open(el);
+        if (fitAddon) {
+          try { fitAddon.fit(); } catch (_) {}
+        }
+        entry = { el, term };
+        replayTerms.set(containerId, entry);
+      }
+      entry.term.reset();
+      if (out) entry.term.write(out);
+    } else {
+      el.textContent = stripAnsi(out);
+      el.scrollTop = el.scrollHeight;
+    }
+
     return maxSec;
+  }
+
+  function unmountReplay(containerId) {
+    const entry = replayTerms.get(containerId);
+    if (!entry) return;
+    try { entry.term.dispose(); } catch (_) {}
+    replayTerms.delete(containerId);
   }
 
   async function copyText(text) {
@@ -274,6 +366,7 @@
     apiRequest,
     uploadSftpFile,
     renderCastAtTime,
+    unmountReplay,
     copyText,
   };
 })();

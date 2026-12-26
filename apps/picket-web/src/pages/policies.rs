@@ -24,14 +24,12 @@ pub fn PoliciesPage() -> Element {
     let mut users = use_signal(Vec::<UserDto>::new);
     let mut assets = use_signal(Vec::<AssetDto>::new);
 
-    // Editor state
     let mut edit_id = use_signal(|| Option::<Uuid>::None);
     let mut p_name = use_signal(String::new);
     let mut p_desc = use_signal(String::new);
     let mut p_cedar = use_signal(|| SAMPLE_CEDAR.to_string());
     let mut p_enabled = use_signal(|| true);
 
-    // Simulator state
     let mut sim_user_id = use_signal(|| Option::<Uuid>::None);
     let mut sim_asset_id = use_signal(|| Option::<Uuid>::None);
     let mut sim_os_account = use_signal(|| "ops".to_string());
@@ -74,17 +72,16 @@ pub fn PoliciesPage() -> Element {
             div { class: "pk-page",
                 div { class: "pk-page-header",
                     div {
-                        h1 { class: "pk-page-title", "Cedar Policy Engine & Simulator" }
-                        p { class: "pk-page-desc", "Author schema-validated AWS Cedar RBAC/ABAC policies with instant cluster hot-reload and dry-run simulation." }
+                        h1 { class: "pk-page-title", "Cedar 策略引擎与实时模拟器" }
+                        p { class: "pk-page-desc", "编写经过静态 Schema 校验的 AWS Cedar RBAC/ABAC 策略，保存后通过 PostgreSQL NOTIFY 毫秒级热更新全集群。" }
                     }
                 }
 
                 div { class: "pk-grid-2", style: "margin-bottom: 20px;",
-                    // Left: Policy Editor
                     div { class: "pk-card",
                         div { style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;",
                             h3 { style: "margin: 0;",
-                                if edit_id.read().is_some() { "Edit Cedar Policy" } else { "New Cedar Policy" }
+                                if edit_id.read().is_some() { "编辑 Cedar 策略" } else { "新建 Cedar 策略" }
                             }
                             if edit_id.read().is_some() {
                                 button {
@@ -96,22 +93,22 @@ pub fn PoliciesPage() -> Element {
                                         p_cedar.set(SAMPLE_CEDAR.to_string());
                                         p_enabled.set(true);
                                     },
-                                    "Reset to New"
+                                    "重置为新建"
                                 }
                             }
                         }
                         div { class: "pk-grid-2",
                             div { class: "pk-field",
-                                label { class: "pk-label", "Policy Name" }
+                                label { class: "pk-label", "策略名称" }
                                 input { class: "pk-input pk-mono", value: "{p_name}", oninput: move |e| p_name.set(e.value()), placeholder: "allow-sre-prod" }
                             }
                             div { class: "pk-field",
-                                label { class: "pk-label", "Description" }
-                                input { class: "pk-input", value: "{p_desc}", oninput: move |e| p_desc.set(e.value()), placeholder: "Explain policy intent" }
+                                label { class: "pk-label", "策略说明" }
+                                input { class: "pk-input", value: "{p_desc}", oninput: move |e| p_desc.set(e.value()), placeholder: "描述此权限策略的业务意图" }
                             }
                         }
                         div { class: "pk-field",
-                            label { class: "pk-label", "Cedar Policy Source (Validated Against picket.cedarschema)" }
+                            label { class: "pk-label", "Cedar 策略源码（自动校验 picket.cedarschema）" }
                             textarea {
                                 class: "pk-textarea",
                                 rows: 9,
@@ -126,7 +123,7 @@ pub fn PoliciesPage() -> Element {
                                     checked: *p_enabled.read(),
                                     onchange: move |e| p_enabled.set(e.checked()),
                                 }
-                                "Enabled"
+                                "立即生效"
                             }
                             button {
                                 class: "pk-btn pk-btn-primary",
@@ -145,24 +142,23 @@ pub fn PoliciesPage() -> Element {
                                         };
                                         match res {
                                             Ok(saved) => {
-                                                ctx.show_info(format!("Policy '{}' saved & hot-reloaded (v{})", saved.name, saved.version));
+                                                ctx.show_info(format!("策略「{}」校验通过并已热更新 (v{})", saved.name, saved.version));
                                                 reload();
                                             }
                                             Err(e) => ctx.show_error(e.message),
                                         }
                                     });
                                 },
-                                "Validate & Save Policy"
+                                "校验并保存策略"
                             }
                         }
                     }
 
-                    // Right: Real-Time Cedar Policy Dry-Run Simulator
                     div { class: "pk-card",
-                        h3 { style: "margin-top: 0;", "Live Access Simulator (Dry-Run)" }
+                        h3 { style: "margin-top: 0;", "实时权限干跑模拟器（Dry-Run）" }
                         div { class: "pk-grid-2",
                             div { class: "pk-field",
-                                label { class: "pk-label", "Principal (User)" }
+                                label { class: "pk-label", "模拟用户" }
                                 select {
                                     class: "pk-select",
                                     onchange: move |e| sim_user_id.set(Uuid::parse_str(&e.value()).ok()),
@@ -172,7 +168,7 @@ pub fn PoliciesPage() -> Element {
                                 }
                             }
                             div { class: "pk-field",
-                                label { class: "pk-label", "Target Asset" }
+                                label { class: "pk-label", "目标资产" }
                                 select {
                                     class: "pk-select",
                                     onchange: move |e| sim_asset_id.set(Uuid::parse_str(&e.value()).ok()),
@@ -182,25 +178,25 @@ pub fn PoliciesPage() -> Element {
                                 }
                             }
                             div { class: "pk-field",
-                                label { class: "pk-label", "OS Account" }
+                                label { class: "pk-label", "目标 OS 账号" }
                                 input { class: "pk-input pk-mono", value: "{sim_os_account}", oninput: move |e| sim_os_account.set(e.value()) }
                             }
                             div { class: "pk-field",
-                                label { class: "pk-label", "Cedar Action" }
+                                label { class: "pk-label", "操作动作 (Action)" }
                                 select { class: "pk-select pk-mono", value: "{sim_action}", onchange: move |e| sim_action.set(e.value()),
-                                    option { value: "ssh:connect", "ssh:connect" }
-                                    option { value: "ssh:exec", "ssh:exec" }
-                                    option { value: "ssh:port_forward", "ssh:port_forward" }
-                                    option { value: "sftp:read", "sftp:read" }
-                                    option { value: "sftp:write", "sftp:write" }
+                                    option { value: "ssh:connect", "ssh:connect（终端登录）" }
+                                    option { value: "ssh:exec", "ssh:exec（单条执行）" }
+                                    option { value: "ssh:port_forward", "ssh:port_forward（端口转发）" }
+                                    option { value: "sftp:read", "sftp:read（文件下载/浏览）" }
+                                    option { value: "sftp:write", "sftp:write（文件上传/删除）" }
                                 }
                             }
                             div { class: "pk-field",
-                                label { class: "pk-label", "Client IP" }
+                                label { class: "pk-label", "来源客户端 IP" }
                                 input { class: "pk-input pk-mono", value: "{sim_ip}", oninput: move |e| sim_ip.set(e.value()) }
                             }
                             div { class: "pk-field",
-                                label { class: "pk-label", "Local Hour (0-23)" }
+                                label { class: "pk-label", "本地小时 (0-23)" }
                                 input { class: "pk-input pk-mono", value: "{sim_hour}", oninput: move |e| sim_hour.set(e.value()) }
                             }
                         }
@@ -211,13 +207,13 @@ pub fn PoliciesPage() -> Element {
                                     checked: *sim_mfa.read(),
                                     onchange: move |e| sim_mfa.set(e.checked()),
                                 }
-                                "MFA Verified"
+                                "已通过 MFA 双因素校验"
                             }
                             button {
                                 class: "pk-btn pk-btn-primary",
                                 onclick: move |_| {
                                     let (Some(uid), Some(aid)) = (*sim_user_id.read(), *sim_asset_id.read()) else {
-                                        ctx.show_error("Select a user and an asset to simulate");
+                                        ctx.show_error("请先选择模拟用户和目标资产");
                                         return;
                                     };
                                     let req = SimulatePolicyRequest {
@@ -237,7 +233,7 @@ pub fn PoliciesPage() -> Element {
                                         }
                                     });
                                 },
-                                "Run Simulation"
+                                "执行权限模拟"
                             }
                         }
 
@@ -252,11 +248,11 @@ pub fn PoliciesPage() -> Element {
                                             "padding: 12px; border-radius: 8px; background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.4);"
                                         },
                                         div { style: "font-weight: 700; font-size: 15px;",
-                                            if res.allowed { "DECISION: ALLOW" } else { "DECISION: DENY" }
+                                            if res.allowed { "裁决结果：允许访问 (ALLOW)" } else { "裁决结果：拒绝访问 (DENY)" }
                                         }
                                         if !matched_str.is_empty() {
                                             div { class: "pk-mono", style: "font-size: 12px; margin-top: 6px;",
-                                                "Matched Policies: {matched_str}"
+                                                "命中策略：{matched_str}"
                                             }
                                         }
                                         for diag in res.diagnostics.iter() {
@@ -269,16 +265,15 @@ pub fn PoliciesPage() -> Element {
                     }
                 }
 
-                // Active Policies Table
                 div { class: "pk-card",
                     table { class: "pk-table",
                         thead {
                             tr {
-                                th { "Name" }
-                                th { "Status" }
-                                th { "Version" }
-                                th { "Description" }
-                                th { "Actions" }
+                                th { "策略名称" }
+                                th { "状态" }
+                                th { "版本" }
+                                th { "说明" }
+                                th { "操作" }
                             }
                         }
                         tbody {
@@ -291,9 +286,9 @@ pub fn PoliciesPage() -> Element {
                                             td { class: "pk-mono", style: "font-weight: 600;", "{pol.name}" }
                                             td {
                                                 if pol.is_enabled {
-                                                    span { class: "pk-badge pk-badge-green", "enabled" }
+                                                    span { class: "pk-badge pk-badge-green", "已启用" }
                                                 } else {
-                                                    span { class: "pk-badge pk-badge-slate", "disabled" }
+                                                    span { class: "pk-badge pk-badge-slate", "已禁用" }
                                                 }
                                             }
                                             td { class: "pk-mono", "v{pol.version}" }
@@ -308,7 +303,7 @@ pub fn PoliciesPage() -> Element {
                                                         p_cedar.set(p_clone.cedar_text.clone());
                                                         p_enabled.set(p_clone.is_enabled);
                                                     },
-                                                    "Edit"
+                                                    "编辑"
                                                 }
                                                 button {
                                                     class: "pk-btn pk-btn-danger pk-btn-sm",
@@ -316,14 +311,14 @@ pub fn PoliciesPage() -> Element {
                                                         spawn(async move {
                                                             match api_client::delete_policy(pid).await {
                                                                 Ok(_) => {
-                                                                    ctx.show_info("Policy deleted");
+                                                                    ctx.show_info("策略已删除并热更新");
                                                                     reload();
                                                                 }
                                                                 Err(e) => ctx.show_error(e.message),
                                                             }
                                                         });
                                                     },
-                                                    "Delete"
+                                                    "删除"
                                                 }
                                             }
                                         }
@@ -364,36 +359,36 @@ pub fn RiskRulesPage() -> Element {
             div { class: "pk-page",
                 div { class: "pk-page-header",
                     div {
-                        h1 { class: "pk-page-title", "Command Risk Interception Rules" }
-                        p { class: "pk-page-desc", "Deterministic pre-submit VTE command inspection hot-reloaded across all gateway nodes." }
+                        h1 { class: "pk-page-title", "高危命令实时风控规则" }
+                        p { class: "pk-page-desc", "基于确定性 VTE 终端状态机在回车提交前实时拦截高危指令，配置保存后自动热更新全网关节点。" }
                     }
                 }
 
                 div { class: "pk-card", style: "margin-bottom: 20px;",
-                    h3 { style: "margin-top: 0;", "Add Command Interception Rule" }
+                    h3 { style: "margin-top: 0;", "新增命令拦截规则" }
                     div { class: "pk-grid-2",
                         div { class: "pk-field",
-                            label { class: "pk-label", "Rule Name" }
+                            label { class: "pk-label", "规则名称" }
                             input { class: "pk-input", value: "{name}", oninput: move |e| name.set(e.value()), placeholder: "block-mkfs-disk" }
                         }
                         div { class: "pk-field",
-                            label { class: "pk-label", "Pattern Type" }
+                            label { class: "pk-label", "匹配模式" }
                             select { class: "pk-select", value: "{pattern_type}", onchange: move |e| pattern_type.set(e.value()),
-                                option { value: "regex", "regex" }
-                                option { value: "prefix", "prefix" }
-                                option { value: "exact", "exact" }
+                                option { value: "regex", "正则表达式 (regex)" }
+                                option { value: "prefix", "前缀匹配 (prefix)" }
+                                option { value: "exact", "精确匹配 (exact)" }
                             }
                         }
                         div { class: "pk-field",
-                            label { class: "pk-label", "Match Pattern" }
+                            label { class: "pk-label", "规则表达式" }
                             input { class: "pk-input pk-mono", value: "{pattern}", oninput: move |e| pattern.set(e.value()), placeholder: "(^|\\s)mkfs\\." }
                         }
                         div { class: "pk-field",
-                            label { class: "pk-label", "Enforcement Action" }
+                            label { class: "pk-label", "触发动作" }
                             select { class: "pk-select", value: "{action}", onchange: move |e| action.set(e.value()),
-                                option { value: "block", "block (Drop Enter & Warn)" }
-                                option { value: "terminate_session", "terminate_session (Instant Kill)" }
-                                option { value: "audit_high", "audit_high (Flag High Risk)" }
+                                option { value: "block", "实时拦截并终端告警 (block)" }
+                                option { value: "terminate_session", "立即切断会话 (terminate_session)" }
+                                option { value: "audit_high", "放行但标记高危审计 (audit_high)" }
                             }
                         }
                     }
@@ -420,14 +415,14 @@ pub fn RiskRulesPage() -> Element {
                                     Ok(r) => {
                                         name.set(String::new());
                                         pattern.set(String::new());
-                                        ctx.show_info(format!("Activated risk rule '{}'", r.name));
+                                        ctx.show_info(format!("高危规则「{}」已生效并广播热重载", r.name));
                                         reload();
                                     }
                                     Err(e) => ctx.show_error(e.message),
                                 }
                             });
                         },
-                        "Save & Hot-Reload Rule"
+                        "保存并热重载规则"
                     }
                 }
 
@@ -435,39 +430,40 @@ pub fn RiskRulesPage() -> Element {
                     table { class: "pk-table",
                         thead {
                             tr {
-                                th { "Rule Name" }
-                                th { "Type" }
-                                th { "Pattern" }
-                                th { "Action" }
-                                th { "Actions" }
+                                th { "规则名称" }
+                                th { "匹配类型" }
+                                th { "表达式" }
+                                th { "处置动作" }
+                                th { "操作" }
                             }
                         }
                         tbody {
                             for rule in rules.read().iter() {
                                 {
                                     let rid = rule.id;
-                                    let badge = match rule.action {
-                                        CommandRiskAction::TerminateSession | CommandRiskAction::Block => "pk-badge pk-badge-red",
-                                        CommandRiskAction::AuditHigh => "pk-badge pk-badge-amber",
+                                    let (badge, action_text) = match rule.action {
+                                        CommandRiskAction::TerminateSession => ("pk-badge pk-badge-red", "强制断连"),
+                                        CommandRiskAction::Block => ("pk-badge pk-badge-red", "实时拦截"),
+                                        CommandRiskAction::AuditHigh => ("pk-badge pk-badge-amber", "高危标记"),
                                     };
                                     rsx! {
                                         tr { key: "{rule.id}",
                                             td { style: "font-weight: 600;", "{rule.name}" }
                                             td { span { class: "pk-badge pk-badge-slate", "{rule.pattern_type.as_str()}" } }
                                             td { class: "pk-mono", style: "font-size: 12px;", "{rule.pattern}" }
-                                            td { span { class: "{badge}", "{rule.action.as_str()}" } }
+                                            td { span { class: "{badge}", "{action_text}" } }
                                             td {
                                                 button {
                                                     class: "pk-btn pk-btn-danger pk-btn-sm",
                                                     onclick: move |_| {
                                                         spawn(async move {
                                                             if api_client::delete_command_rule(rid).await.is_ok() {
-                                                                ctx.show_info("Rule deleted");
+                                                                ctx.show_info("规则已删除");
                                                                 reload();
                                                             }
                                                         });
                                                     },
-                                                    "Delete"
+                                                    "删除"
                                                 }
                                             }
                                         }

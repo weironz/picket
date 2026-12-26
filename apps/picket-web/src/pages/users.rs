@@ -46,42 +46,42 @@ pub fn UsersPage() -> Element {
             div { class: "pk-page",
                 div { class: "pk-page-header",
                     div {
-                        h1 { class: "pk-page-title", "Users & Access Groups" }
-                        p { class: "pk-page-desc", "Manage human operators, service identities, AI agent principals, and Cedar UserGroups." }
+                        h1 { class: "pk-page-title", "用户与访问用户组" }
+                        p { class: "pk-page-desc", "统一纳管运维人员、服务主体与 AI Agent 身份，并维护 Cedar 策略所需的 UserGroup 分组。" }
                     }
                 }
 
                 div { class: "pk-grid-2", style: "margin-bottom: 20px;",
                     div { class: "pk-card",
-                        h3 { style: "margin-top: 0;", "Create User" }
+                        h3 { style: "margin-top: 0;", "新建用户" }
                         div { class: "pk-grid-2",
                             div { class: "pk-field",
-                                label { class: "pk-label", "Username" }
-                                input { class: "pk-input", value: "{username}", oninput: move |e| username.set(e.value()) }
+                                label { class: "pk-label", "用户名" }
+                                input { class: "pk-input", value: "{username}", oninput: move |e| username.set(e.value()), placeholder: "alice" }
                             }
                             div { class: "pk-field",
-                                label { class: "pk-label", "Email" }
-                                input { class: "pk-input", value: "{email}", oninput: move |e| email.set(e.value()) }
+                                label { class: "pk-label", "邮箱" }
+                                input { class: "pk-input", value: "{email}", oninput: move |e| email.set(e.value()), placeholder: "alice@company.com" }
                             }
                             div { class: "pk-field",
-                                label { class: "pk-label", "Initial Password (min 8 chars)" }
+                                label { class: "pk-label", "初始密码（至少 8 位）" }
                                 input { class: "pk-input", r#type: "password", value: "{password}", oninput: move |e| password.set(e.value()) }
                             }
                             div { class: "pk-field",
-                                label { class: "pk-label", "Platform Role" }
+                                label { class: "pk-label", "平台角色" }
                                 select { class: "pk-select", value: "{role}", onchange: move |e| role.set(e.value()),
-                                    option { value: "member", "member" }
-                                    option { value: "auditor", "auditor" }
-                                    option { value: "admin", "admin" }
+                                    option { value: "member", "普通运维成员 (member)" }
+                                    option { value: "auditor", "安全审计员 (auditor)" }
+                                    option { value: "admin", "超级管理员 (admin)" }
                                 }
                             }
                         }
                         div { class: "pk-field",
-                            label { class: "pk-label", "Principal Type (PAM for AI Ready)" }
+                            label { class: "pk-label", "主体类型（兼容二期 PAM for AI）" }
                             select { class: "pk-select", value: "{principal_type}", onchange: move |e| principal_type.set(e.value()),
-                                option { value: "human", "human" }
-                                option { value: "service", "service" }
-                                option { value: "ai_agent", "ai_agent" }
+                                option { value: "human", "自然人 (human)" }
+                                option { value: "service", "自动化服务账号 (service)" }
+                                option { value: "ai_agent", "受控 AI Agent (ai_agent)" }
                             }
                         }
                         button {
@@ -110,22 +110,22 @@ pub fn UsersPage() -> Element {
                                             username.set(String::new());
                                             email.set(String::new());
                                             password.set(String::new());
-                                            ctx.show_info(format!("Created user '{}'", u.username));
+                                            ctx.show_info(format!("已创建用户「{}」", u.username));
                                             reload();
                                         }
                                         Err(e) => ctx.show_error(e.message),
                                     }
                                 });
                             },
-                            "Create User"
+                            "创建用户"
                         }
                     }
 
                     div { class: "pk-card",
-                        h3 { style: "margin-top: 0;", "User Groups & Membership" }
+                        h3 { style: "margin-top: 0;", "用户组与成员分配" }
                         div { style: "display: flex; gap: 8px; margin-bottom: 12px;",
-                            input { class: "pk-input", placeholder: "Group name (e.g. dev-backend)", value: "{group_name}", oninput: move |e| group_name.set(e.value()) }
-                            input { class: "pk-input", placeholder: "Description", value: "{group_desc}", oninput: move |e| group_desc.set(e.value()) }
+                            input { class: "pk-input", placeholder: "用户组名称（如 dev-backend）", value: "{group_name}", oninput: move |e| group_name.set(e.value()) }
+                            input { class: "pk-input", placeholder: "描述说明", value: "{group_desc}", oninput: move |e| group_desc.set(e.value()) }
                             button {
                                 class: "pk-btn pk-btn-primary",
                                 onclick: move |_| {
@@ -138,14 +138,14 @@ pub fn UsersPage() -> Element {
                                             Ok(g) => {
                                                 group_name.set(String::new());
                                                 group_desc.set(String::new());
-                                                ctx.show_info(format!("Created group '{}'", g.name));
+                                                ctx.show_info(format!("已新建用户组「{}」", g.name));
                                                 reload();
                                             }
                                             Err(e) => ctx.show_error(e.message),
                                         }
                                     });
                                 },
-                                "Add"
+                                "新增"
                             }
                         }
 
@@ -153,15 +153,15 @@ pub fn UsersPage() -> Element {
                             select {
                                 class: "pk-select",
                                 onchange: move |e| bind_group_id.set(Uuid::parse_str(&e.value()).ok()),
-                                option { value: "", "Select Group" }
+                                option { value: "", "选择用户组" }
                                 for g in groups.read().iter() {
-                                    option { value: "{g.id}", "{g.name} ({g.member_count})" }
+                                    option { value: "{g.id}", "{g.name} ({g.member_count} 人)" }
                                 }
                             }
                             select {
                                 class: "pk-select",
                                 onchange: move |e| bind_user_id.set(Uuid::parse_str(&e.value()).ok()),
-                                option { value: "", "Select User" }
+                                option { value: "", "选择用户" }
                                 for u in users.read().iter() {
                                     option { value: "{u.id}", "{u.username}" }
                                 }
@@ -170,20 +170,20 @@ pub fn UsersPage() -> Element {
                                 class: "pk-btn",
                                 onclick: move |_| {
                                     let (Some(gid), Some(uid)) = (*bind_group_id.read(), *bind_user_id.read()) else {
-                                        ctx.show_error("Pick both a group and a user");
+                                        ctx.show_error("请同时选择用户组和用户");
                                         return;
                                     };
                                     spawn(async move {
                                         match api_client::update_group_members(gid, &UpdateGroupMembersRequest { user_ids: vec![uid] }).await {
                                             Ok(_) => {
-                                                ctx.show_info("Updated group membership");
+                                                ctx.show_info("已更新用户组成员并热重载策略");
                                                 reload();
                                             }
                                             Err(e) => ctx.show_error(e.message),
                                         }
                                     });
                                 },
-                                "Assign"
+                                "分配"
                             }
                         }
 
@@ -199,12 +199,12 @@ pub fn UsersPage() -> Element {
                     table { class: "pk-table",
                         thead {
                             tr {
-                                th { "Username" }
-                                th { "Principal" }
-                                th { "Role" }
+                                th { "用户名" }
+                                th { "主体类型" }
+                                th { "角色" }
                                 th { "MFA" }
-                                th { "Groups" }
-                                th { "Actions" }
+                                th { "所属分组" }
+                                th { "操作" }
                             }
                         }
                         tbody {
@@ -219,9 +219,9 @@ pub fn UsersPage() -> Element {
                                             td { span { class: "pk-badge pk-badge-blue", "{u.role.as_str()}" } }
                                             td {
                                                 if u.totp_enabled {
-                                                    span { class: "pk-badge pk-badge-green", "TOTP" }
+                                                    span { class: "pk-badge pk-badge-green", "TOTP 已启用" }
                                                 } else {
-                                                    span { class: "pk-badge pk-badge-slate", "None" }
+                                                    span { class: "pk-badge pk-badge-slate", "未绑定" }
                                                 }
                                             }
                                             td { class: "pk-mono", "{groups_str}" }
@@ -232,14 +232,14 @@ pub fn UsersPage() -> Element {
                                                         spawn(async move {
                                                             match api_client::delete_user(uid).await {
                                                                 Ok(_) => {
-                                                                    ctx.show_info("User deleted");
+                                                                    ctx.show_info("用户已删除");
                                                                     reload();
                                                                 }
                                                                 Err(e) => ctx.show_error(e.message),
                                                             }
                                                         });
                                                     },
-                                                    "Delete"
+                                                    "删除"
                                                 }
                                             }
                                         }

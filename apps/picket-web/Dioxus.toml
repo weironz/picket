@@ -5,7 +5,7 @@ out_dir = "dist"
 asset_dir = "assets"
 
 [web.app]
-title = "Picket — Zero-Trust PAM Console"
+title = "Picket — 零信任特权访问控制平台"
 
 [web.watcher]
 reload_html = true

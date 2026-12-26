@@ -44,7 +44,7 @@ fn Home() -> Element {
     if !*ctx.auth_checked.read() {
         return rsx! {
             div { class: "pk-login-wrap",
-                div { style: "color: var(--text-secondary);", "Loading Picket Zero-Trust PAM..." }
+                div { style: "color: var(--text-secondary);", "正在加载 Picket 零信任特权访问控制台..." }
             }
         };
     }
