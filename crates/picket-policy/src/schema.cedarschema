@@ -1,0 +1,30 @@
+namespace Picket {
+    entity UserGroup in [UserGroup];
+    entity AssetGroup in [AssetGroup];
+
+    entity User in [UserGroup] = {
+        username: String,
+        principal_type: String,
+        role: String,
+    };
+
+    entity Asset in [AssetGroup] = {
+        name: String,
+        env: String,
+        protocol: String,
+        os_account: String,
+    };
+
+    type AccessContext = {
+        client_ip: ipaddr,
+        mfa_verified: Bool,
+        local_hour: Long,
+        has_approved_ticket: Bool,
+    };
+
+    action "ssh:connect", "ssh:exec", "ssh:port_forward", "sftp:read", "sftp:write" appliesTo {
+        principal: [User],
+        resource: [Asset],
+        context: AccessContext,
+    };
+}

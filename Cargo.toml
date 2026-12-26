@@ -68,8 +68,10 @@ rcgen = "0.14"
 russh = "0.67"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
-# PostgreSQL storage
+# PostgreSQL storage & policy engine
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+cedar-policy = "4.16"
+moka = { version = "0.12", features = ["future"] }
 
 # Observability
 tracing = "0.1"

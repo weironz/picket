@@ -10,3 +10,12 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+cedar-policy.workspace = true
+moka.workspace = true
+picket-api-types.workspace = true
+picket-core.workspace = true
+picket-db.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
