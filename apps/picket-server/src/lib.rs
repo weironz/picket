@@ -4,6 +4,7 @@ pub mod api;
 pub mod error;
 pub mod extractors;
 pub mod state;
+pub mod tls;
 pub mod web_assets;
 pub mod ws;
 
@@ -48,9 +49,12 @@ async fn health_handler(State(state): State<AppState>) -> Json<HealthResponse> {
     })
 }
 
-/// Boot the full Picket server (HTTP Control Plane + optional Native SSH Proxy Gateway).
+/// Boot the full Picket server (HTTP/HTTPS Control Plane + Multi-Protocol Gateways).
 pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState::init(&config).await?;
+    let tls_configs = tls::load_tls_configs_from_env(&state.x509_ca, &config.public_url).await?;
+    let https_tls = tls_configs.as_ref().map(|(h, _)| h.clone());
+    let pg_tls = tls_configs.as_ref().map(|(_, p)| p.clone());
 
     // Start multi-protocol gateways (SSH :2222, PostgreSQL :5433, MySQL :3307) when running as `all` or `gateway`.
     let pg_bind: SocketAddr = std::env::var("PICKET_PG_BIND")
@@ -73,7 +77,7 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
             }
         });
 
-        let pg_deps = state.db_gateway_deps();
+        let pg_deps = state.db_gateway_deps_with_tls(pg_tls);
         tokio::spawn(async move {
             if let Err(err) = picket_gateway_db::serve_postgres_proxy(pg_bind, pg_deps).await {
                 error!(%pg_bind, error = %err, "PostgreSQL proxy gateway terminated unexpectedly");
@@ -89,6 +93,26 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
     }
 
     let app = build_router(state);
+
+    // Optional native pure-Rust HTTPS listener (`PICKET_HTTPS_BIND`, e.g. `0.0.0.0:9443`)
+    if let Some(https_cfg) = https_tls {
+        let https_bind: SocketAddr = std::env::var("PICKET_HTTPS_BIND")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "0.0.0.0:9443".to_string())
+            .parse()?;
+        let https_listener = TcpListener::bind(https_bind).await?;
+        let https_app = app.clone();
+        info!(%https_bind, "picket-server pure-Rust HTTPS (rustls) listening");
+        tokio::spawn(async move {
+            if let Err(err) =
+                tls::serve_https_on_listener(https_listener, https_cfg, https_app).await
+            {
+                error!(%https_bind, error = %err, "HTTPS listener terminated unexpectedly");
+            }
+        });
+    }
+
     let listener = TcpListener::bind(config.http_bind).await?;
 
     info!(

@@ -53,21 +53,72 @@ pub async fn serve_postgres_proxy_on_listener(
     }
 }
 
+enum ClientPgStream {
+    Plain(TcpStream),
+    Tls(Box<tokio_rustls::server::TlsStream<TcpStream>>),
+}
+
+impl AsyncRead for ClientPgStream {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Self::Plain(s) => std::pin::Pin::new(s).poll_read(cx, buf),
+            Self::Tls(s) => std::pin::Pin::new(s.as_mut()).poll_read(cx, buf),
+        }
+    }
+}
+
+impl AsyncWrite for ClientPgStream {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        match self.get_mut() {
+            Self::Plain(s) => std::pin::Pin::new(s).poll_write(cx, buf),
+            Self::Tls(s) => std::pin::Pin::new(s.as_mut()).poll_write(cx, buf),
+        }
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Self::Plain(s) => std::pin::Pin::new(s).poll_flush(cx),
+            Self::Tls(s) => std::pin::Pin::new(s.as_mut()).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Self::Plain(s) => std::pin::Pin::new(s).poll_shutdown(cx),
+            Self::Tls(s) => std::pin::Pin::new(s.as_mut()).poll_shutdown(cx),
+        }
+    }
+}
+
 async fn handle_pg_client(
-    mut client: TcpStream,
+    raw_client: TcpStream,
     client_ip: &str,
     deps: DbGatewayDeps,
 ) -> Result<(), AppError> {
-    let _ = client.set_nodelay(true);
+    let _ = raw_client.set_nodelay(true);
 
-    // 1. Read StartupMessage (handling optional SSLRequest cleanly by replying 'N')
-    let startup_params = match read_pg_startup(&mut client).await {
-        Ok(p) => p,
-        Err(err) => {
-            let _ = send_pg_error(&mut client, "FATAL", "08P01", &err.to_string()).await;
-            return Err(err);
-        }
-    };
+    // 1. Read StartupMessage (upgrading to rustls TLS on SSLRequest when tls_config is configured)
+    let (mut client, startup_params) =
+        match read_pg_startup(raw_client, deps.tls_config.clone()).await {
+            Ok(pair) => pair,
+            Err(err) => {
+                return Err(err);
+            }
+        };
 
     let raw_user = startup_params.get("user").cloned().unwrap_or_default();
     let login = match CompoundDbLogin::parse(&raw_user) {
@@ -416,7 +467,11 @@ where
     }
 }
 
-async fn read_pg_startup(stream: &mut TcpStream) -> Result<BTreeMap<String, String>, AppError> {
+async fn read_pg_startup(
+    tcp: TcpStream,
+    tls_config: Option<std::sync::Arc<rustls::ServerConfig>>,
+) -> Result<(ClientPgStream, BTreeMap<String, String>), AppError> {
+    let mut stream = ClientPgStream::Plain(tcp);
     loop {
         let mut hdr = [0u8; 8];
         stream
@@ -427,16 +482,33 @@ async fn read_pg_startup(stream: &mut TcpStream) -> Result<BTreeMap<String, Stri
         let code = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
 
         if code == PG_SSL_REQUEST_CODE {
-            // Decline SSL upgrade on local proxy listener (clients proceed in plaintext v3 startup).
-            stream
-                .write_all(b"N")
-                .await
-                .map_err(|e| AppError::Protocol(format!("failed to reply SSL decline: {e}")))?;
-            stream
-                .flush()
-                .await
-                .map_err(|e| AppError::Protocol(format!("failed to flush SSL decline: {e}")))?;
-            continue;
+            match (tls_config.clone(), stream) {
+                (Some(cfg), ClientPgStream::Plain(mut raw_tcp)) => {
+                    raw_tcp.write_all(b"S").await.map_err(|e| {
+                        AppError::Protocol(format!("failed to reply SSL accept: {e}"))
+                    })?;
+                    raw_tcp.flush().await.map_err(|e| {
+                        AppError::Protocol(format!("failed to flush SSL accept: {e}"))
+                    })?;
+                    let acceptor = tokio_rustls::TlsAcceptor::from(cfg);
+                    let tls_stream = acceptor.accept(raw_tcp).await.map_err(|e| {
+                        AppError::Protocol(format!("PostgreSQL TLS handshake failed: {e}"))
+                    })?;
+                    stream = ClientPgStream::Tls(Box::new(tls_stream));
+                    continue;
+                }
+                (_, mut plain_or_tls) => {
+                    // No TLS configured on proxy listener: decline SSL upgrade cleanly ('N')
+                    plain_or_tls.write_all(b"N").await.map_err(|e| {
+                        AppError::Protocol(format!("failed to reply SSL decline: {e}"))
+                    })?;
+                    plain_or_tls.flush().await.map_err(|e| {
+                        AppError::Protocol(format!("failed to flush SSL decline: {e}"))
+                    })?;
+                    stream = plain_or_tls;
+                    continue;
+                }
+            }
         }
         if code != PG_PROTOCOL_V3 {
             return Err(AppError::Protocol(format!(
@@ -467,7 +539,7 @@ async fn read_pg_startup(stream: &mut TcpStream) -> Result<BTreeMap<String, Stri
                 params.insert(k, v);
             }
         }
-        return Ok(params);
+        return Ok((stream, params));
     }
 }
 

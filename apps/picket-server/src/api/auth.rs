@@ -276,3 +276,21 @@ pub async fn delete_passkey(
     state.passkeys.delete_credential(principal.id, id).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
+
+/// `GET /api/v1/ca/root-cert` — download Picket's internal X.509 Root CA certificate (PEM) for browser/OS HTTPS & PG TLS trust.
+pub async fn get_root_ca_cert(State(state): State<AppState>) -> impl IntoResponse {
+    let pem = state.x509_ca.root_ca_cert_pem().await;
+    (
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/x-pem-file; charset=utf-8",
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                "attachment; filename=\"picket-root-ca.crt\"",
+            ),
+        ],
+        pem,
+    )
+}

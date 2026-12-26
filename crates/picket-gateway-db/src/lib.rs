@@ -39,6 +39,7 @@ pub struct DbGatewayDeps {
     pub risk_matcher: CommandRiskMatcher,
     pub command_writer: AsyncCommandWriter,
     pub tunnel_registry: AgentTunnelRegistry,
+    pub tls_config: Option<std::sync::Arc<rustls::ServerConfig>>,
 }
 
 /// Parsed compound database login: `<picket_user>#<asset_name>#<db_user>` or `<picket_user>+<asset_name>+<db_user>`.

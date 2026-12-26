@@ -320,9 +320,9 @@ pub async fn agent_tunnel_ws(
             "agent has been revoked".into(),
         )));
     }
-    if !cert_fp.is_empty() && agent.cert_fingerprint != cert_fp {
+    if cert_fp.is_empty() || agent.cert_fingerprint != cert_fp {
         return Err(ApiError(AppError::Unauthorized(
-            "agent certificate fingerprint mismatch".into(),
+            "agent certificate fingerprint missing or mismatch".into(),
         )));
     }
 

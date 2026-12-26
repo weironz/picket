@@ -44,6 +44,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/oidc/login", get(auth::oidc_login))
         .route("/auth/oidc/callback", get(auth::oidc_callback))
         .route("/ca/ssh-user", get(auth::get_ssh_user_ca))
+        .route("/ca/root-cert", get(auth::get_root_ca_cert))
         // Users & Groups
         .route("/users", get(users::list_users).post(users::create_user))
         .route("/users/{id}", delete(users::delete_user))

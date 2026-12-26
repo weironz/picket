@@ -75,6 +75,16 @@ pub struct IssuedAgentCert {
     pub expires_at: DateTime<Utc>,
 }
 
+/// Issued TLS server certificate bundle signed by `X509CaService` (for HTTPS / PostgreSQL TLS).
+#[derive(Debug, Clone)]
+pub struct IssuedServerCert {
+    pub cert_chain_pem: String,
+    pub key_pem: String,
+    pub ca_cert_pem: String,
+    pub fingerprint_sha256: String,
+    pub expires_at: DateTime<Utc>,
+}
+
 struct LoadedX509Root {
     cert_pem: String,
     key_pem: String,
@@ -228,6 +238,75 @@ impl X509CaService {
             ca_cert_pem,
             fingerprint_sha256,
             spiffe_uri,
+            expires_at,
+        })
+    }
+
+    /// Issue a signed X.509 TLS server certificate with IP and DNS SANs for Picket HTTPS / PG TLS.
+    pub async fn issue_server_cert(
+        &self,
+        sans: &[String],
+        ttl_days: u32,
+    ) -> Result<IssuedServerCert, AppError> {
+        let ttl_days = ttl_days.clamp(1, 825);
+        let expires_at = Utc::now() + Duration::days(i64::from(ttl_days));
+
+        let mut params = CertificateParams::default();
+        params.is_ca = IsCa::NoCa;
+        params.key_usages = vec![
+            KeyUsagePurpose::DigitalSignature,
+            KeyUsagePurpose::KeyEncipherment,
+        ];
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+        let cn = sans
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "picket.local".to_owned());
+        params.distinguished_name.push(DnType::CommonName, cn);
+        params
+            .distinguished_name
+            .push(DnType::OrganizationName, "Picket Zero-Trust PAM");
+
+        let mut san_entries = Vec::new();
+        for raw in sans {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(ip) = trimmed.parse::<std::net::IpAddr>() {
+                san_entries.push(SanType::IpAddress(ip));
+            } else if let Ok(dns) = trimmed.to_owned().try_into() {
+                san_entries.push(SanType::DnsName(dns));
+            }
+        }
+        if san_entries.is_empty()
+            && let Ok(dns) = "localhost".to_owned().try_into()
+        {
+            san_entries.push(SanType::DnsName(dns));
+        }
+        params.subject_alt_names = san_entries;
+
+        let leaf_key = KeyPair::generate()
+            .map_err(|e| AppError::Crypto(format!("failed to generate server TLS keypair: {e}")))?;
+        let (ca_cert_pem, ca_key_pem) = {
+            let guard = self.root.read().await;
+            (guard.cert_pem.clone(), guard.key_pem.clone())
+        };
+        let ca_key_pair = KeyPair::from_pem(&ca_key_pem)
+            .map_err(|e| AppError::Crypto(format!("failed to parse X.509 CA keypair: {e}")))?;
+        let issuer = Issuer::new(root_ca_params(DEFAULT_ROOT_CA_CN), ca_key_pair);
+
+        let leaf_cert = params
+            .signed_by(&leaf_key, &issuer)
+            .map_err(|e| AppError::Crypto(format!("failed to sign server TLS certificate: {e}")))?;
+        let fingerprint_sha256 = sha256_hex(leaf_cert.der().as_ref());
+        let cert_chain_pem = format!("{}\n{ca_cert_pem}", leaf_cert.pem());
+
+        Ok(IssuedServerCert {
+            cert_chain_pem,
+            key_pem: leaf_key.serialize_pem(),
+            ca_cert_pem,
+            fingerprint_sha256,
             expires_at,
         })
     }

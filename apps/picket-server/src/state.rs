@@ -193,6 +193,14 @@ impl AppState {
 
     #[must_use]
     pub fn db_gateway_deps(&self) -> DbGatewayDeps {
+        self.db_gateway_deps_with_tls(None)
+    }
+
+    #[must_use]
+    pub fn db_gateway_deps_with_tls(
+        &self,
+        tls_config: Option<Arc<rustls::ServerConfig>>,
+    ) -> DbGatewayDeps {
         DbGatewayDeps {
             node_id: self.node_id.clone(),
             repo: self.repo.clone(),
@@ -202,6 +210,7 @@ impl AppState {
             risk_matcher: self.risk_matcher.clone(),
             command_writer: self.command_writer.clone(),
             tunnel_registry: self.tunnel_registry.clone(),
+            tls_config,
         }
     }
 }
