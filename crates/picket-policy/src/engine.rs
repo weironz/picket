@@ -263,5 +263,6 @@ pub fn is_valid_action_name(action: &str) -> bool {
             | "k8s:read"
             | "k8s:write"
             | "rdp:connect"
+            | "app:access"
     )
 }

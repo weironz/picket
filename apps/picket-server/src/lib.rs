@@ -31,6 +31,14 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(health_handler))
         .route("/api/v1/health", get(health_handler))
+        .route(
+            "/app/{slug}",
+            axum::routing::any(api::web_apps::proxy_web_app_root),
+        )
+        .route(
+            "/app/{slug}/{*path}",
+            axum::routing::any(api::web_apps::proxy_web_app_path),
+        )
         .nest("/api/v1", api::router())
         .fallback(web_assets::serve_spa)
         .with_state(state)
@@ -55,7 +63,7 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
     let state = AppState::init(&config).await?;
     let tls_configs = tls::load_tls_configs_from_env(&state.x509_ca, &config.public_url).await?;
     let https_tls = tls_configs.as_ref().map(|(h, _)| h.clone());
-    let pg_tls = tls_configs.as_ref().map(|(_, p)| p.clone());
+    let db_tls = tls_configs.as_ref().map(|(_, p)| p.clone());
 
     // Start multi-protocol gateways (SSH :2222, PostgreSQL :5433, MySQL :3307) when running as `all` or `gateway`.
     let pg_bind: SocketAddr = std::env::var("PICKET_PG_BIND")
@@ -78,14 +86,14 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
             }
         });
 
-        let pg_deps = state.db_gateway_deps_with_tls(pg_tls);
+        let pg_deps = state.db_gateway_deps_with_tls(db_tls.clone());
         tokio::spawn(async move {
             if let Err(err) = picket_gateway_db::serve_postgres_proxy(pg_bind, pg_deps).await {
                 error!(%pg_bind, error = %err, "PostgreSQL proxy gateway terminated unexpectedly");
             }
         });
 
-        let mysql_deps = state.db_gateway_deps();
+        let mysql_deps = state.db_gateway_deps_with_tls(db_tls);
         tokio::spawn(async move {
             if let Err(err) = picket_gateway_db::serve_mysql_proxy(mysql_bind, mysql_deps).await {
                 error!(%mysql_bind, error = %err, "MySQL proxy gateway terminated unexpectedly");

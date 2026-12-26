@@ -492,3 +492,180 @@ pub async fn proxy_k8s_path(
     )
         .into_response())
 }
+
+#[derive(Debug, sqlx::FromRow)]
+struct K8sAuditRow {
+    id: Uuid,
+    session_id: Uuid,
+    user_id: Uuid,
+    asset_id: Uuid,
+    namespace: String,
+    resource_kind: String,
+    resource_name: String,
+    verb: String,
+    request_path: String,
+    status_code: i32,
+    client_ip: String,
+    created_at: chrono::DateTime<Utc>,
+}
+
+/// `GET /api/v1/audit/k8s` — list structured Kubernetes verb/namespace audit events.
+pub async fn list_k8s_audit_events(
+    State(state): State<AppState>,
+    VerifiedUser(user): VerifiedUser,
+) -> ApiResult<Json<Vec<picket_api_types::K8sAuditEventDto>>> {
+    let is_priv = user.role.as_str() == "admin" || user.role.as_str() == "auditor";
+    let rows = if is_priv {
+        sqlx::query_as::<_, K8sAuditRow>(
+            "SELECT * FROM k8s_audit_events ORDER BY created_at DESC LIMIT 200",
+        )
+        .fetch_all(&state.pool)
+        .await
+    } else {
+        sqlx::query_as::<_, K8sAuditRow>(
+            "SELECT * FROM k8s_audit_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200",
+        )
+        .bind(user.id)
+        .fetch_all(&state.pool)
+        .await
+    }
+    .map_err(|e| {
+        ApiError(AppError::Storage(format!(
+            "list k8s_audit_events failed: {e}"
+        )))
+    })?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| picket_api_types::K8sAuditEventDto {
+                id: r.id,
+                session_id: r.session_id,
+                user_id: r.user_id,
+                asset_id: r.asset_id,
+                namespace: r.namespace,
+                resource_kind: r.resource_kind,
+                resource_name: r.resource_name,
+                verb: r.verb,
+                request_path: r.request_path,
+                status_code: r.status_code,
+                client_ip: r.client_ip,
+                created_at: r.created_at,
+            })
+            .collect(),
+    ))
+}
+
+/// `POST /api/v1/k8s/{asset_id}/client-cert` — issue a short-lived X.509 client certificate & embedded kubeconfig (`tsh kube login` parity).
+pub async fn issue_k8s_client_cert(
+    State(state): State<AppState>,
+    VerifiedUser(principal): VerifiedUser,
+    ClientIp(client_ip): ClientIp,
+    Path(asset_id): Path<Uuid>,
+) -> ApiResult<Json<picket_api_types::K8sClientCertResponse>> {
+    use base64::Engine as _;
+
+    let asset = state
+        .repo
+        .find_asset_by_id(asset_id)
+        .await?
+        .filter(|a| a.protocol == "k8s")
+        .ok_or_else(|| {
+            ApiError(AppError::NotFound(
+                "Kubernetes cluster asset not found".into(),
+            ))
+        })?;
+
+    let tags: BTreeMap<String, String> =
+        serde_json::from_value(asset.tags.clone()).unwrap_or_default();
+    let has_approved_ticket = state
+        .repo
+        .has_active_jit_ticket(principal.id, asset.id, &principal.username, "k8s:read")
+        .await?;
+    let decision = state
+        .policy_evaluator
+        .authorize(
+            &to_eval_principal(&principal),
+            "k8s:read",
+            &EvalResource {
+                asset_id: asset.id,
+                asset_name: asset.name.clone(),
+                env: asset.env.clone(),
+                protocol: asset.protocol.clone(),
+                os_account: principal.username.clone(),
+                tags,
+            },
+            &EvalContext {
+                client_ip: client_ip.clone(),
+                mfa_verified: principal.mfa_verified,
+                local_hour: i64::from(Utc::now().hour()),
+                has_approved_ticket,
+            },
+        )
+        .await?;
+    if !decision.is_allowed() {
+        return Err(ApiError(AppError::Forbidden(format!(
+            "Cedar policy denied k8s:read client-cert for cluster '{}'",
+            asset.name
+        ))));
+    }
+
+    let issued = state
+        .x509_ca
+        .issue_agent_cert(principal.id, &format!("k8s-user-{}", principal.username), 1)
+        .await?;
+
+    let ca_b64 = base64::engine::general_purpose::STANDARD.encode(issued.ca_cert_pem.as_bytes());
+    let cert_b64 = base64::engine::general_purpose::STANDARD.encode(issued.cert_pem.as_bytes());
+    let key_b64 = base64::engine::general_purpose::STANDARD.encode(issued.key_pem.as_bytes());
+    let server_url = format!(
+        "{}/api/v1/k8s/{}",
+        state.public_url.trim_end_matches('/'),
+        asset.id
+    );
+    let kubeconfig_yaml = format!(
+        "apiVersion: v1\n\
+kind: Config\n\
+clusters:\n\
+- name: {name}\n\
+  cluster:\n\
+    server: {server_url}\n\
+    certificate-authority-data: {ca_b64}\n\
+users:\n\
+- name: {user}\n\
+  user:\n\
+    client-certificate-data: {cert_b64}\n\
+    client-key-data: {key_b64}\n\
+contexts:\n\
+- name: {name}\n\
+  context:\n\
+    cluster: {name}\n\
+    user: {user}\n\
+current-context: {name}\n",
+        name = asset.name,
+        user = principal.username,
+    );
+
+    let _ = state
+        .repo
+        .insert_audit_event(picket_db::NewAuditEvent {
+            actor_id: Some(principal.id),
+            event_type: "k8s.client_cert.issue",
+            target_type: "asset",
+            target_id: Some(&asset.name),
+            client_ip: Some(&client_ip),
+            decision: "allow",
+            detail: serde_json::json!({
+                "fingerprint_sha256": issued.fingerprint_sha256,
+                "expires_at": issued.expires_at,
+            }),
+        })
+        .await;
+
+    Ok(Json(picket_api_types::K8sClientCertResponse {
+        cert_pem: issued.cert_pem,
+        key_pem: issued.key_pem,
+        ca_cert_pem: issued.ca_cert_pem,
+        expires_at: issued.expires_at,
+        kubeconfig_yaml,
+    }))
+}

@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 axum.workspace = true
+base64.workspace = true
 bytes.workspace = true
 chrono.workspace = true
 clap.workspace = true
@@ -37,6 +38,7 @@ picket-policy.workspace = true
 picket-tunnel.workspace = true
 picket-vault.workspace = true
 rand.workspace = true
+reqwest.workspace = true
 russh.workspace = true
 russh-sftp.workspace = true
 rust-embed.workspace = true

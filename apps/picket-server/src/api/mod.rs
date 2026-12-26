@@ -14,6 +14,7 @@ pub mod rdp;
 pub mod sftp;
 pub mod tickets;
 pub mod users;
+pub mod web_apps;
 
 use axum::Router;
 use axum::routing::{any, delete, get, post, put};
@@ -101,6 +102,12 @@ pub fn router() -> Router<AppState> {
             "/rotation-schedules/{id}",
             delete(enterprise::delete_rotation_schedule),
         )
+        // Zero-Trust Internal Web Applications (Teleport App Access parity)
+        .route(
+            "/web-apps",
+            get(web_apps::list_web_apps).post(web_apps::create_web_app),
+        )
+        .route("/web-apps/{id}", delete(web_apps::delete_web_app))
         // PAM for AI: Controlled MCP Gateway & Human-in-the-Loop Write Approvals
         .route("/mcp", post(mcp::mcp_rpc))
         .route("/mcp/tokens", get(mcp::list_tokens).post(mcp::create_token))
@@ -173,6 +180,7 @@ pub fn router() -> Router<AppState> {
         .route("/sessions/{id}/terminate", post(audit::terminate_session))
         .route("/audit/commands", get(audit::search_commands))
         .route("/audit/events", get(audit::list_audit_events))
+        .route("/audit/k8s", get(k8s::list_k8s_audit_events))
         .route("/audit/sessions/{id}/analyze", post(audit::analyze_session))
         .route(
             "/audit/recordings/{session_id}/stream",
@@ -197,8 +205,12 @@ pub fn router() -> Router<AppState> {
             "/db/{asset_id}/{account_id}/query",
             post(db_query::execute_web_sql),
         )
-        // Zero-Trust Kubernetes API Reverse Proxy, Kubeconfig, Pods & WebSocket Exec
+        // Zero-Trust Kubernetes API Reverse Proxy, Kubeconfig, Client Cert, Pods & WebSocket Exec
         .route("/k8s/{asset_id}/kubeconfig", get(k8s::get_kubeconfig))
+        .route(
+            "/k8s/{asset_id}/client-cert",
+            post(k8s::issue_k8s_client_cert),
+        )
         .route("/k8s/{asset_id}/pods", get(k8s::list_k8s_pods))
         .route("/k8s/{asset_id}", any(k8s::proxy_k8s_root))
         .route("/k8s/{asset_id}/{*path}", any(k8s::proxy_k8s_path))

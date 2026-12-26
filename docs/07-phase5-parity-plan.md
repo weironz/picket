@@ -69,7 +69,7 @@ flowchart TD
   - 升级 `crates/picket-gateway-k8s` 解析所有 K8s 请求为 `(namespace, resource_kind, resource_name, verb)`，写入 `k8s_audit_events` 并支持按动作/命名空间审计查询（`GET /api/v1/audit/k8s`）；
   - 新增 `POST /api/v1/k8s/{asset_id}/client-cert` 签发短效 X.509 客户端证书与直连 kubeconfig。
 - **验收**：
-  - [ ] 集成测试 `apps/picket-server/tests/app_access_and_k8s_audit_e2e.rs` 覆盖 Web 应用反代鉴权/隧道穿透/审计以及 K8s 动词解析与客户端证书签发。
+  - [x] 集成测试 `apps/picket-server/tests/app_access_and_k8s_audit_e2e.rs` 覆盖 Web 应用反代鉴权/隧道穿透/审计以及 K8s 动词解析与客户端证书签发。
 
 ### Step 35：纯 Rust IronRDP 引擎集成（真实 Windows NLA 认证、实时画面渲染与图形录屏回放）
 - 在 `crates/picket-gateway-rdp` 集成纯 Rust `ironrdp` 协议栈（`ironrdp-connector`、`ironrdp-session`、`ironrdp-pdu`、`ironrdp-graphics`、`ironrdp-tls`，纯 `rustls` 零 OpenSSL）：

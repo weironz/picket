@@ -21,6 +21,7 @@ picket-policy.workspace = true
 picket-vault.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
+sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true

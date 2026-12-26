@@ -302,6 +302,26 @@ current-context: {name}\n",
             .await
             .map_err(|e| AppError::Protocol(format!("failed to read K8s API response: {e}")))?;
 
+        let coord = parse_k8s_request_coordinates(method, api_path);
+        let _ = sqlx::query(
+            "INSERT INTO k8s_audit_events \
+             (id, session_id, user_id, asset_id, namespace, resource_kind, resource_name, verb, request_path, status_code, client_ip) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        )
+        .bind(new_id_v7())
+        .bind(session_id)
+        .bind(principal.id)
+        .bind(asset.id)
+        .bind(&coord.namespace)
+        .bind(&coord.resource_kind)
+        .bind(&coord.resource_name)
+        .bind(&coord.verb)
+        .bind(api_path)
+        .bind(i32::from(status.as_u16()))
+        .bind(client_ip)
+        .execute(self.repo.pool())
+        .await;
+
         let _ = self
             .repo
             .close_session(
@@ -315,7 +335,9 @@ current-context: {name}\n",
             %session_id,
             user = %principal.username,
             cluster = %asset.name,
-            %audit_cmd,
+            verb = %coord.verb,
+            namespace = %coord.namespace,
+            resource = %coord.resource_kind,
             status = status.as_u16(),
             "proxied Kubernetes API request"
         );
@@ -325,6 +347,71 @@ current-context: {name}\n",
             content_type,
             body,
         })
+    }
+}
+
+/// Structured Kubernetes RBAC audit coordinates parsed from HTTP method + API path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct K8sAuditCoord {
+    pub namespace: String,
+    pub resource_kind: String,
+    pub resource_name: String,
+    pub verb: String,
+}
+
+/// Parse a Kubernetes REST API request path into `(namespace, resource_kind, resource_name, verb)`.
+#[must_use]
+pub fn parse_k8s_request_coordinates(method: &Method, path: &str) -> K8sAuditCoord {
+    let trimmed = path.split('?').next().unwrap_or(path).trim_matches('/');
+    let segs: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
+
+    // Strip `/api/<v>` or `/apis/<group>/<v>` prefix.
+    let rest = if segs.first() == Some(&"api") && segs.len() >= 2 {
+        &segs[2..]
+    } else if segs.first() == Some(&"apis") && segs.len() >= 3 {
+        &segs[3..]
+    } else {
+        &segs[..]
+    };
+
+    let (namespace, tail) = if rest.first() == Some(&"namespaces") && rest.len() >= 2 {
+        (rest[1].to_owned(), &rest[2..])
+    } else {
+        (String::new(), rest)
+    };
+
+    let resource_kind = tail.first().copied().unwrap_or_default().to_owned();
+    let resource_name = tail.get(1).copied().unwrap_or_default().to_owned();
+    let subresource = tail.get(2).copied().unwrap_or_default();
+
+    let verb = match *method {
+        Method::GET | Method::HEAD => {
+            if subresource == "log" || subresource == "exec" {
+                subresource.to_owned()
+            } else if resource_name.is_empty() {
+                "list".to_owned()
+            } else {
+                "get".to_owned()
+            }
+        }
+        Method::POST => {
+            if subresource == "exec" {
+                "exec".to_owned()
+            } else {
+                "create".to_owned()
+            }
+        }
+        Method::PUT => "update".to_owned(),
+        Method::PATCH => "patch".to_owned(),
+        Method::DELETE => "delete".to_owned(),
+        _ => method.as_str().to_ascii_lowercase(),
+    };
+
+    K8sAuditCoord {
+        namespace,
+        resource_kind,
+        resource_name,
+        verb,
     }
 }
 
@@ -340,5 +427,28 @@ fn build_k8s_upstream_base(host: &str, port: i32) -> String {
         }
     } else {
         format!("https://{trimmed}:{port}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_k8s_verbs_and_namespaces_accurately() {
+        let c1 = parse_k8s_request_coordinates(&Method::GET, "/api/v1/namespaces/prod/pods");
+        assert_eq!(c1.namespace, "prod");
+        assert_eq!(c1.resource_kind, "pods");
+        assert_eq!(c1.resource_name, "");
+        assert_eq!(c1.verb, "list");
+
+        let c2 = parse_k8s_request_coordinates(
+            &Method::DELETE,
+            "/apis/apps/v1/namespaces/staging/deployments/web-api",
+        );
+        assert_eq!(c2.namespace, "staging");
+        assert_eq!(c2.resource_kind, "deployments");
+        assert_eq!(c2.resource_name, "web-api");
+        assert_eq!(c2.verb, "delete");
     }
 }
