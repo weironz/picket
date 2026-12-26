@@ -9,7 +9,7 @@ use picket_db::{
     run_migrations,
 };
 use picket_gateway_ssh::{ActiveSessionRegistry, SshGatewayDeps, UpstreamConnector};
-use picket_iam::{IamService, OidcClient, ensure_bootstrap_admin};
+use picket_iam::{IamService, OidcClient, PasskeyService, ensure_bootstrap_admin};
 use picket_jit::{JitService, WebhookNotifier};
 use picket_mcp::McpGatewayService;
 use picket_policy::PolicyEvaluator;
@@ -32,6 +32,7 @@ pub struct AppState {
     pub ssh_ca: SshCaService,
     pub x509_ca: X509CaService,
     pub iam: IamService,
+    pub passkeys: PasskeyService,
     pub oidc: Option<OidcClient>,
     pub policy_evaluator: PolicyEvaluator,
     pub risk_matcher: CommandRiskMatcher,
@@ -45,7 +46,7 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Initialize all Picket subsystems (PostgreSQL + migrations + Vault + SSH/X.509 CA + IAM + Cedar + Audit + Tunnel + JIT + MCP + Gateway).
+    /// Initialize all Picket subsystems (PostgreSQL + migrations + Vault + SSH/X.509 CA + IAM + Passkey + Cedar + Audit + Tunnel + JIT + MCP + Gateway).
     pub async fn init(config: &PicketConfig) -> Result<Self, AppError> {
         let database_url = config.database_url.as_deref().ok_or_else(|| {
             AppError::Config("DATABASE_URL is required to start picket-server".into())
@@ -82,6 +83,7 @@ impl AppState {
             vault.clone(),
             config.session_idle_timeout_secs,
         );
+        let passkeys = PasskeyService::new(pool.clone(), repo.clone(), &config.public_url);
         let oidc = match &config.oidc {
             Some(cfg) => Some(OidcClient::new(cfg.clone())?),
             None => None,
@@ -147,6 +149,7 @@ impl AppState {
             ssh_ca,
             x509_ca,
             iam,
+            passkeys,
             oidc,
             policy_evaluator,
             risk_matcher,

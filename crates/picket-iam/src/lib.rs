@@ -6,6 +6,7 @@ pub mod oidc;
 pub mod password;
 pub mod session;
 pub mod totp;
+pub mod webauthn;
 
 pub use bootstrap::{BootstrapOutcome, ensure_bootstrap_admin};
 pub use middleware::{
@@ -16,3 +17,4 @@ pub use oidc::OidcClient;
 pub use password::{hash_password, verify_password};
 pub use session::{AuthenticatedPrincipal, IamService, LoginOutcome, SESSION_COOKIE_NAME};
 pub use totp::{current_totp_code, generate_and_seal_totp, verify_sealed_totp};
+pub use webauthn::{COSE_ALG_EDDSA, COSE_ALG_ES256, PasskeyService};

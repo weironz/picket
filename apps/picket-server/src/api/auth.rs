@@ -181,3 +181,98 @@ pub async fn get_ssh_user_ca(
         install_command,
     }))
 }
+
+/// `POST /api/v1/auth/passkey/register/start`
+pub async fn passkey_register_start(
+    State(state): State<AppState>,
+    VerifiedUser(principal): VerifiedUser,
+) -> ApiResult<Json<picket_api_types::PasskeyRegisterStartResponse>> {
+    let user = state
+        .repo
+        .find_user_by_id(principal.id)
+        .await?
+        .ok_or_else(|| ApiError(AppError::Unauthorized("user not found".into())))?;
+    let resp = state.passkeys.begin_register(&user).await?;
+    Ok(Json(resp))
+}
+
+/// `POST /api/v1/auth/passkey/register/finish`
+pub async fn passkey_register_finish(
+    State(state): State<AppState>,
+    VerifiedUser(principal): VerifiedUser,
+    ClientIp(client_ip): ClientIp,
+    Json(req): Json<picket_api_types::PasskeyRegisterFinishRequest>,
+) -> ApiResult<Json<picket_api_types::PasskeyCredentialDto>> {
+    let user = state
+        .repo
+        .find_user_by_id(principal.id)
+        .await?
+        .ok_or_else(|| ApiError(AppError::Unauthorized("user not found".into())))?;
+    let dto = state
+        .passkeys
+        .finish_register(&user, &req, &client_ip)
+        .await?;
+    Ok(Json(dto))
+}
+
+/// `POST /api/v1/auth/passkey/login/start`
+pub async fn passkey_login_start(
+    State(state): State<AppState>,
+    payload: Option<Json<picket_api_types::PasskeyLoginStartRequest>>,
+) -> ApiResult<Json<picket_api_types::PasskeyLoginStartResponse>> {
+    let username = payload.and_then(|p| p.0.username);
+    let resp = state.passkeys.begin_login(username.as_deref()).await?;
+    Ok(Json(resp))
+}
+
+/// `POST /api/v1/auth/passkey/login/finish`
+pub async fn passkey_login_finish(
+    State(state): State<AppState>,
+    ClientIp(client_ip): ClientIp,
+    headers: HeaderMap,
+    Json(req): Json<picket_api_types::PasskeyLoginFinishRequest>,
+) -> ApiResult<impl IntoResponse> {
+    let user_agent = headers
+        .get("user-agent")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_owned();
+    let outcome = state
+        .passkeys
+        .finish_login(&state.iam, &req, &client_ip, &user_agent)
+        .await?;
+
+    let mut resp_headers = HeaderMap::new();
+    let cookie =
+        build_session_cookie_header(&outcome.raw_session_token, state.cookie_secure, 43200);
+    attach_set_cookie(&mut resp_headers, cookie);
+
+    Ok((
+        resp_headers,
+        Json(LoginResponse {
+            authenticated: true,
+            mfa_required: false,
+            user: Some(outcome.user),
+            oidc_enabled: state.oidc.is_some(),
+        }),
+    ))
+}
+
+/// `GET /api/v1/auth/passkeys`
+pub async fn list_passkeys(
+    State(state): State<AppState>,
+    VerifiedUser(principal): VerifiedUser,
+) -> ApiResult<Json<Vec<picket_api_types::PasskeyCredentialDto>>> {
+    let list = state.passkeys.list_credentials(principal.id).await?;
+    Ok(Json(list))
+}
+
+/// `DELETE /api/v1/auth/passkeys/{id}`
+pub async fn delete_passkey(
+    State(state): State<AppState>,
+    VerifiedUser(principal): VerifiedUser,
+    axum::extract::Path(id): axum::extract::Path<uuid::Uuid>,
+) -> ApiResult<axum::http::StatusCode> {
+    state.passkeys.delete_credential(principal.id, id).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}

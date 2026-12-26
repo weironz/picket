@@ -176,7 +176,7 @@ flowchart TD
   - REST API：`POST /api/v1/auth/passkey/register/{start,finish}`、`POST /api/v1/auth/passkey/login/{start,finish}`、`GET/DELETE /api/v1/auth/passkeys`；
   - 前端登录页与 `/profile` 页面集成 `navigator.credentials.create/get` JS 桥接按钮。
 - **验收标准**：
-  - [ ] 单元测试与 API 集成测试覆盖 Passkey challenge 生成/过期清理、`sign_count` 校验与凭证列表管理。
+  - [x] 单元测试与 API 集成测试覆盖 Passkey challenge 生成/过期清理、`sign_count` 校验与凭证列表管理。
 
 ---
 

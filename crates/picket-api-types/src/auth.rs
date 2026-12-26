@@ -166,3 +166,54 @@ pub struct SshCaPublicKeyResponse {
     pub public_key: String,
     pub install_command: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasskeyCredentialDto {
+    pub id: Uuid,
+    pub label: String,
+    pub sign_count: i64,
+    pub last_used_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasskeyRegisterStartResponse {
+    pub challenge: String,
+    pub rp_id: String,
+    pub rp_name: String,
+    pub user_id_b64: String,
+    pub username: String,
+    pub exclude_credential_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasskeyRegisterFinishRequest {
+    pub label: String,
+    pub credential_id_b64: String,
+    pub client_data_json_b64: String,
+    pub authenticator_data_b64: String,
+    pub public_key_spki_b64: String,
+    /// COSE algorithm identifier (`-7` = ES256 P-256, `-8` = EdDSA Ed25519).
+    pub public_key_alg: i32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasskeyLoginStartRequest {
+    #[serde(default)]
+    pub username: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasskeyLoginStartResponse {
+    pub challenge: String,
+    pub rp_id: String,
+    pub allow_credential_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasskeyLoginFinishRequest {
+    pub credential_id_b64: String,
+    pub client_data_json_b64: String,
+    pub authenticator_data_b64: String,
+    pub signature_b64: String,
+}

@@ -120,6 +120,29 @@ pub fn LoginPage() -> Element {
                         onclick: on_login,
                         if *submitting.read() { "正在认证..." } else { "安全登录" }
                     }
+                    button {
+                        class: "pk-btn",
+                        style: "width: 100%; margin-top: 10px; padding: 9px;",
+                        disabled: *submitting.read(),
+                        onclick: move |_| {
+                            let u = username.read().trim().to_string();
+                            spawn(async move {
+                                submitting.set(true);
+                                error_msg.set(None);
+                                match api_client::login_passkey_browser(&u).await {
+                                    Ok(resp) => {
+                                        ctx.current_user.set(resp.user);
+                                        ctx.mfa_required.set(false);
+                                        ctx.show_info("Passkey 硬件密钥无密码认证通过");
+                                        navigator.push(Route::Workspace {});
+                                    }
+                                    Err(err) => error_msg.set(Some(err.message)),
+                                }
+                                submitting.set(false);
+                            });
+                        },
+                        "使用 Passkey / 硬件安全密钥无密码登录"
+                    }
                     if *oidc_enabled.read() {
                         a {
                             href: "/api/v1/auth/oidc/login",
@@ -156,6 +179,20 @@ pub fn ProfilePage() -> Element {
     let mut ctx = use_context::<AppContext>();
     let mut setup_info = use_signal(|| Option::<TotpSetupResponse>::None);
     let mut verify_code = use_signal(String::new);
+    let mut passkeys = use_signal(Vec::<picket_api_types::PasskeyCredentialDto>::new);
+    let mut passkey_label = use_signal(|| "Touch ID / YubiKey".to_string());
+
+    let reload_passkeys = move || {
+        spawn(async move {
+            if let Ok(list) = api_client::list_passkeys().await {
+                passkeys.set(list);
+            }
+        });
+    };
+
+    use_effect(move || {
+        reload_passkeys();
+    });
 
     let user = ctx.current_user.read().clone();
 
@@ -164,12 +201,12 @@ pub fn ProfilePage() -> Element {
             div { class: "pk-page",
                 div { class: "pk-page-header",
                     div {
-                        h1 { class: "pk-page-title", "个人安全与 MFA 双因素认证" }
-                        p { class: "pk-page-desc", "查看当前身份归属并绑定经 Vault 信封加密托管的 TOTP 动态口令。" }
+                        h1 { class: "pk-page-title", "个人安全、TOTP 与 Passkey 无密码认证" }
+                        p { class: "pk-page-desc", "查看当前身份归属，绑定 Vault 信封加密托管的 TOTP 动态口令或 FIDO2 硬件密钥（Touch ID / Windows Hello / YubiKey）。" }
                     }
                 }
 
-                div { class: "pk-grid-2",
+                div { class: "pk-grid-2", style: "margin-bottom: 20px;",
                     div { class: "pk-card",
                         h3 { style: "margin-top: 0;", "当前身份信息" }
                         if let Some(u) = user {
@@ -243,6 +280,84 @@ pub fn ProfilePage() -> Element {
                                             });
                                         },
                                         "校验并启用"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                div { class: "pk-card",
+                    h3 { style: "margin-top: 0;", "WebAuthn / Passkey 硬件安全密钥 ({passkeys.read().len()})" }
+                    p { style: "font-size: 12px; color: var(--text-secondary);",
+                        "基于纯 Rust ES256/Ed25519 验签与 sign_count 防克隆检测：绑定后可直接免密且免疫钓鱼攻击登录（需 HTTPS 或 localhost）。"
+                    }
+                    div { style: "display: flex; gap: 8px; max-width: 520px; margin-bottom: 14px;",
+                        input {
+                            class: "pk-input",
+                            value: "{passkey_label}",
+                            oninput: move |e| passkey_label.set(e.value()),
+                            placeholder: "设备名称（如 MacBook Touch ID / YubiKey 5C）",
+                        }
+                        button {
+                            class: "pk-btn pk-btn-primary",
+                            onclick: move |_| {
+                                let label = passkey_label.read().clone();
+                                spawn(async move {
+                                    match api_client::register_passkey_browser(&label).await {
+                                        Ok(created) => {
+                                            ctx.show_info(format!("已绑定 Passkey：{}", created.label));
+                                            reload_passkeys();
+                                        }
+                                        Err(e) => ctx.show_error(e.message),
+                                    }
+                                });
+                            },
+                            "注册新 Passkey"
+                        }
+                    }
+
+                    if !passkeys.read().is_empty() {
+                        table { class: "pk-table",
+                            thead {
+                                tr {
+                                    th { "设备标签" }
+                                    th { "签名计数器 (sign_count)" }
+                                    th { "最近使用" }
+                                    th { "操作" }
+                                }
+                            }
+                            tbody {
+                                for pk in passkeys.read().iter() {
+                                    {
+                                        let id = pk.id;
+                                        let lbl = pk.label.clone();
+                                        let cnt = pk.sign_count;
+                                        let used = pk
+                                            .last_used_at
+                                            .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
+                                            .unwrap_or_else(|| "未使用".to_string());
+                                        rsx! {
+                                            tr { key: "{id}",
+                                                td { style: "font-weight: 600;", "{lbl}" }
+                                                td { class: "pk-mono", "{cnt}" }
+                                                td { class: "pk-mono", style: "font-size: 12px;", "{used}" }
+                                                td {
+                                                    button {
+                                                        class: "pk-btn pk-btn-danger pk-btn-sm",
+                                                        onclick: move |_| {
+                                                            spawn(async move {
+                                                                if api_client::delete_passkey(id).await.is_ok() {
+                                                                    ctx.show_info("已移除该 Passkey 密钥");
+                                                                    reload_passkeys();
+                                                                }
+                                                            });
+                                                        },
+                                                        "解绑"
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

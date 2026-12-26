@@ -360,6 +360,117 @@
     }
   }
 
+  function b64urlToBytes(b64url) {
+    const pad = "=".repeat((4 - (b64url.length % 4)) % 4);
+    const b64 = (b64url + pad).replace(/-/g, "+").replace(/_/g, "/");
+    const raw = atob(b64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  function bytesToB64url(buf) {
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  async function registerPasskey(label) {
+    if (!window.PublicKeyCredential || !navigator.credentials) {
+      return { ok: false, error: "当前浏览器或非 HTTPS 环境不支持 WebAuthn Passkey" };
+    }
+    try {
+      const start = await apiRequest("POST", "/api/v1/auth/passkey/register/start", {});
+      if (!start.ok || !start.json) {
+        return { ok: false, error: (start.json && start.json.error) || start.text || "初始化失败" };
+      }
+      const opts = start.json;
+      const cred = await navigator.credentials.create({
+        publicKey: {
+          challenge: b64urlToBytes(opts.challenge),
+          rp: { id: opts.rp_id, name: opts.rp_name },
+          user: {
+            id: b64urlToBytes(opts.user_id_b64),
+            name: opts.username,
+            displayName: opts.username,
+          },
+          pubKeyCredParams: [
+            { type: "public-key", alg: -7 },
+            { type: "public-key", alg: -8 },
+          ],
+          excludeCredentials: (opts.exclude_credential_ids || []).map((id) => ({
+            type: "public-key",
+            id: b64urlToBytes(id),
+          })),
+          authenticatorSelection: { userVerification: "preferred" },
+          timeout: 60000,
+        },
+      });
+      const resp = cred.response;
+      const spki = typeof resp.getPublicKey === "function" ? resp.getPublicKey() : null;
+      const authData = typeof resp.getAuthenticatorData === "function" ? resp.getAuthenticatorData() : null;
+      const alg = typeof resp.getPublicKeyAlgorithm === "function" ? resp.getPublicKeyAlgorithm() : -7;
+      if (!spki || !authData) {
+        return { ok: false, error: "浏览器未暴露 WebAuthn SPKI 公钥接口（请使用现代 Chrome/Safari/Edge）" };
+      }
+      const finish = await apiRequest("POST", "/api/v1/auth/passkey/register/finish", {
+        label: label || "安全密钥",
+        credential_id_b64: bytesToB64url(cred.rawId),
+        client_data_json_b64: bytesToB64url(resp.clientDataJSON),
+        authenticator_data_b64: bytesToB64url(authData),
+        public_key_spki_b64: bytesToB64url(spki),
+        public_key_alg: alg,
+      });
+      if (!finish.ok) {
+        return { ok: false, error: (finish.json && finish.json.error) || finish.text || "注册失败" };
+      }
+      return { ok: true, data: finish.json };
+    } catch (err) {
+      return { ok: false, error: String(err && err.message ? err.message : err) };
+    }
+  }
+
+  async function loginPasskey(username) {
+    if (!window.PublicKeyCredential || !navigator.credentials) {
+      return { ok: false, error: "当前浏览器或非 HTTPS 环境不支持 WebAuthn Passkey" };
+    }
+    try {
+      const start = await apiRequest("POST", "/api/v1/auth/passkey/login/start", {
+        username: username || null,
+      });
+      if (!start.ok || !start.json) {
+        return { ok: false, error: (start.json && start.json.error) || start.text || "初始化失败" };
+      }
+      const opts = start.json;
+      const assertion = await navigator.credentials.get({
+        publicKey: {
+          challenge: b64urlToBytes(opts.challenge),
+          rpId: opts.rp_id,
+          allowCredentials: (opts.allow_credential_ids || []).map((id) => ({
+            type: "public-key",
+            id: b64urlToBytes(id),
+          })),
+          userVerification: "preferred",
+          timeout: 60000,
+        },
+      });
+      const resp = assertion.response;
+      const finish = await apiRequest("POST", "/api/v1/auth/passkey/login/finish", {
+        credential_id_b64: bytesToB64url(assertion.rawId),
+        client_data_json_b64: bytesToB64url(resp.clientDataJSON),
+        authenticator_data_b64: bytesToB64url(resp.authenticatorData),
+        signature_b64: bytesToB64url(resp.signature),
+      });
+      if (!finish.ok) {
+        return { ok: false, error: (finish.json && finish.json.error) || finish.text || "Passkey 登录失败" };
+      }
+      return { ok: true, data: finish.json };
+    } catch (err) {
+      return { ok: false, error: String(err && err.message ? err.message : err) };
+    }
+  }
+
   window.PicketBridge = {
     mountTerminal,
     unmountTerminal,
@@ -368,5 +479,7 @@
     renderCastAtTime,
     unmountReplay,
     copyText,
+    registerPasskey,
+    loginPasskey,
   };
 })();

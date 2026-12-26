@@ -6,10 +6,10 @@ use picket_api_types::{
     CreateMcpTokenRequest, CreateMcpTokenResponse, CreateTicketRequest, CreateTicketResponse,
     CreateUserRequest, CreateWebhookChannelRequest, DecideAccessRequestPayload, DraftPolicyRequest,
     DraftPolicyResponse, LoginRequest, LoginResponse, McpApprovalDto, McpTokenDto, PageResponse,
-    PolicyDto, SessionCommandDto, SessionDto, SftpEntryDto, SimulatePolicyRequest,
-    SimulatePolicyResponse, SshCaPublicKeyResponse, TerminateSessionRequest, TotpSetupResponse,
-    UpdateGroupMembersRequest, UpsertPolicyRequest, UserDto, UserGroupDto, VerifyTotpRequest,
-    WebhookChannelDto,
+    PasskeyCredentialDto, PolicyDto, SessionCommandDto, SessionDto, SftpEntryDto,
+    SimulatePolicyRequest, SimulatePolicyResponse, SshCaPublicKeyResponse, TerminateSessionRequest,
+    TotpSetupResponse, UpdateGroupMembersRequest, UpsertPolicyRequest, UserDto, UserGroupDto,
+    VerifyTotpRequest, WebhookChannelDto,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -493,4 +493,59 @@ pub async fn draft_policy(prompt: &str) -> Result<DraftPolicyResponse, ApiClient
         }),
     )
     .await
+}
+
+// === WebAuthn / Passkey Passwordless Auth ===
+pub async fn list_passkeys() -> Result<Vec<PasskeyCredentialDto>, ApiClientError> {
+    request_json("GET", "/api/v1/auth/passkeys", None).await
+}
+
+pub async fn delete_passkey(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/auth/passkeys/{id}"), None).await
+}
+
+pub async fn register_passkey_browser(label: &str) -> Result<PasskeyCredentialDto, ApiClientError> {
+    let label_js = serde_json::to_string(label).unwrap_or_else(|_| "\"Passkey\"".into());
+    let script = format!("return await window.PicketBridge.registerPasskey({label_js});");
+    let val = document::eval(&script).await.map_err(|e| ApiClientError {
+        status: 0,
+        message: format!("JS 桥接调用失败: {e}"),
+    })?;
+    if val["ok"].as_bool() == Some(true) {
+        serde_json::from_value(val["data"].clone()).map_err(|e| ApiClientError {
+            status: 0,
+            message: format!("解析 Passkey 响应失败: {e}"),
+        })
+    } else {
+        Err(ApiClientError {
+            status: 400,
+            message: val["error"]
+                .as_str()
+                .unwrap_or("Passkey 注册取消或失败")
+                .to_string(),
+        })
+    }
+}
+
+pub async fn login_passkey_browser(username: &str) -> Result<LoginResponse, ApiClientError> {
+    let user_js = serde_json::to_string(username).unwrap_or_else(|_| "\"\"".into());
+    let script = format!("return await window.PicketBridge.loginPasskey({user_js});");
+    let val = document::eval(&script).await.map_err(|e| ApiClientError {
+        status: 0,
+        message: format!("JS 桥接调用失败: {e}"),
+    })?;
+    if val["ok"].as_bool() == Some(true) {
+        serde_json::from_value(val["data"].clone()).map_err(|e| ApiClientError {
+            status: 0,
+            message: format!("解析 Passkey 登录响应失败: {e}"),
+        })
+    } else {
+        Err(ApiClientError {
+            status: 401,
+            message: val["error"]
+                .as_str()
+                .unwrap_or("Passkey 登录取消或失败")
+                .to_string(),
+        })
+    }
 }

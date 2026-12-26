@@ -25,6 +25,21 @@ pub fn router() -> Router<AppState> {
         .route("/auth/me", get(auth::me))
         .route("/auth/totp/setup", post(auth::totp_setup))
         .route("/auth/totp/verify", post(auth::totp_verify))
+        .route(
+            "/auth/passkey/register/start",
+            post(auth::passkey_register_start),
+        )
+        .route(
+            "/auth/passkey/register/finish",
+            post(auth::passkey_register_finish),
+        )
+        .route("/auth/passkey/login/start", post(auth::passkey_login_start))
+        .route(
+            "/auth/passkey/login/finish",
+            post(auth::passkey_login_finish),
+        )
+        .route("/auth/passkeys", get(auth::list_passkeys))
+        .route("/auth/passkeys/{id}", delete(auth::delete_passkey))
         .route("/auth/oidc/login", get(auth::oidc_login))
         .route("/auth/oidc/callback", get(auth::oidc_callback))
         .route("/ca/ssh-user", get(auth::get_ssh_user_ca))
