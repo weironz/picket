@@ -298,6 +298,7 @@ pub(crate) fn asset_row_to_dto(row: &AssetRow, accounts: Vec<AssetAccountDto>) -
         protocol: match row.protocol.as_str() {
             "postgres" => AssetProtocol::Postgres,
             "mysql" => AssetProtocol::Mysql,
+            "redis" => AssetProtocol::Redis,
             "k8s" => AssetProtocol::K8s,
             "rdp" => AssetProtocol::Rdp,
             _ => AssetProtocol::Ssh,

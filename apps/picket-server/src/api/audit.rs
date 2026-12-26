@@ -456,6 +456,7 @@ fn joined_to_dto(row: SessionJoinedRow) -> SessionDto {
         protocol: match row.protocol.as_str() {
             "postgres" => AssetProtocol::Postgres,
             "mysql" => AssetProtocol::Mysql,
+            "redis" => AssetProtocol::Redis,
             "k8s" => AssetProtocol::K8s,
             "rdp" => AssetProtocol::Rdp,
             _ => AssetProtocol::Ssh,
@@ -465,6 +466,7 @@ fn joined_to_dto(row: SessionJoinedRow) -> SessionDto {
             "mcp_agent" => SessionClientSource::McpAgent,
             "native_pg" => SessionClientSource::NativePg,
             "native_mysql" => SessionClientSource::NativeMysql,
+            "native_redis" => SessionClientSource::NativeRedis,
             "k8s_proxy" => SessionClientSource::K8sProxy,
             _ => SessionClientSource::Web,
         },

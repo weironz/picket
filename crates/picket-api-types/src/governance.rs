@@ -224,6 +224,9 @@ pub struct WebAppDto {
     pub env: String,
     pub description: String,
     pub proxy_path: String,
+    /// Optional wildcard subdomain URL when `PICKET_APPS_DOMAIN` is configured (e.g. `https://<slug>.apps.picket.local`).
+    #[serde(default)]
+    pub subdomain_url: Option<String>,
     pub is_enabled: bool,
     pub created_at: DateTime<Utc>,
 }
@@ -270,4 +273,63 @@ pub struct K8sClientCertResponse {
     pub ca_cert_pem: String,
     pub expires_at: DateTime<Utc>,
     pub kubeconfig_yaml: String,
+}
+
+// === Phase 6: Machine ID (`tbot` workload short-lived certificate renewal) ===
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineBotDto {
+    pub id: Uuid,
+    pub name: String,
+    pub principal_username: String,
+    pub allowed_principals: Vec<String>,
+    pub ttl_secs: i32,
+    pub is_enabled: bool,
+    pub last_renewed_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateMachineBotRequest {
+    pub name: String,
+    pub principal_username: String,
+    #[serde(default)]
+    pub allowed_principals: Vec<String>,
+    #[serde(default = "default_bot_ttl_secs")]
+    pub ttl_secs: i32,
+    /// Optional bot token expiration in days (default: 90).
+    pub expires_in_days: Option<i64>,
+}
+
+const fn default_bot_ttl_secs() -> i32 {
+    3600
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateMachineBotResponse {
+    pub bot: MachineBotDto,
+    /// Plaintext bearer token shown once (`pkt_bot_...`).
+    pub bot_token: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenewBotCredentialsRequest {
+    /// Bot's OpenSSH public key line (`ssh-ed25519 AAAA...`) to sign into a short-lived SSH User Certificate.
+    pub ssh_public_key: String,
+    /// Optional extra SANs (DNS or IP) to embed in the workload X.509 mTLS certificate.
+    #[serde(default)]
+    pub tls_sans: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenewBotCredentialsResponse {
+    pub bot_name: String,
+    pub principal: String,
+    pub ssh_certificate: String,
+    pub ssh_ca_public_key: String,
+    pub tls_cert_pem: String,
+    pub tls_key_pem: String,
+    pub ca_cert_pem: String,
+    pub expires_at: DateTime<Utc>,
 }

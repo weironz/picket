@@ -214,12 +214,20 @@ async fn event_loop(
                         .accounts
                         .first()
                         .map(|a| a.os_username.clone())
-                        .unwrap_or_else(|| "ops".to_owned());
+                        .unwrap_or_else(|| {
+                            if asset.protocol == AssetProtocol::Redis {
+                                "default".to_owned()
+                            } else {
+                                "ops".to_owned()
+                            }
+                        });
                     let action = match asset.protocol {
-                        AssetProtocol::Postgres | AssetProtocol::Mysql => TuiLaunchAction::Db {
-                            asset: asset.name.clone(),
-                            account: default_account,
-                        },
+                        AssetProtocol::Postgres | AssetProtocol::Mysql | AssetProtocol::Redis => {
+                            TuiLaunchAction::Db {
+                                asset: asset.name.clone(),
+                                account: default_account,
+                            }
+                        }
                         AssetProtocol::K8s => TuiLaunchAction::Kubeconfig {
                             asset: asset.name.clone(),
                         },
@@ -355,17 +363,27 @@ fn draw_ui(frame: &mut ratatui::Frame<'_>, app: &mut TuiApp) {
             .accounts
             .first()
             .map(|x| x.os_username.as_str())
-            .unwrap_or("ops");
+            .unwrap_or_else(|| {
+                if a.protocol == AssetProtocol::Redis {
+                    "default"
+                } else {
+                    "ops"
+                }
+            });
         let cmd_preview = match a.protocol {
             AssetProtocol::Postgres => format!(
-                "psql \"host={gw_host} port=5433 user={}+{}+{acc} sslmode=prefer\"",
+                "psql \"host={gw_host} port=5433 user={}+{}+{acc} dbname={acc} sslmode=require\"",
                 app.username, a.name
             ),
             AssetProtocol::Mysql => format!(
-                "mysql -h {gw_host} -P 3307 -u {}+{}+{acc} -p --enable-cleartext-plugin",
+                "mysql -h {gw_host} -P 3307 -u {}+{}+{acc} -p",
                 app.username, a.name
             ),
-            AssetProtocol::K8s => format!("picket kubeconfig {} -o kubeconfig.yaml", a.name),
+            AssetProtocol::Redis => format!(
+                "redis-cli -h {gw_host} -p 6380 --user {}+{}+{acc} --askpass",
+                app.username, a.name
+            ),
+            AssetProtocol::K8s => format!("picket kube login {}", a.name),
             _ => format!("ssh -p 2222 {}+{}+{acc}@{gw_host}", app.username, a.name),
         };
         vec![

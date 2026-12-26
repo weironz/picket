@@ -28,6 +28,7 @@ pub use state::AppState;
 /// Build the full Axum HTTP + WebSocket router (REST API, WebSocket SSH/Watch, Streaming SFTP, Health, Embedded Web UI).
 pub fn build_router(state: AppState) -> Router {
     let role = state.role;
+    let middleware_state = state.clone();
     Router::new()
         .route("/healthz", get(health_handler))
         .route("/api/v1/health", get(health_handler))
@@ -42,6 +43,10 @@ pub fn build_router(state: AppState) -> Router {
         .nest("/api/v1", api::router())
         .fallback(web_assets::serve_spa)
         .with_state(state)
+        .layer(axum::middleware::from_fn_with_state(
+            middleware_state,
+            api::web_apps::subdomain_app_middleware,
+        ))
         .layer(DefaultBodyLimit::max(512 * 1024 * 1024))
         .layer(CorsLayer::very_permissive())
         .layer(TraceLayer::new_for_http())
@@ -65,7 +70,7 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
     let https_tls = tls_configs.as_ref().map(|(h, _)| h.clone());
     let db_tls = tls_configs.as_ref().map(|(_, p)| p.clone());
 
-    // Start multi-protocol gateways (SSH :2222, PostgreSQL :5433, MySQL :3307) when running as `all` or `gateway`.
+    // Start multi-protocol gateways (SSH :2222, PostgreSQL :5433, MySQL :3307, Redis :6380) when running as `all` or `gateway`.
     let pg_bind: SocketAddr = std::env::var("PICKET_PG_BIND")
         .ok()
         .filter(|v| !v.is_empty())
@@ -75,6 +80,11 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "0.0.0.0:3307".to_string())
+        .parse()?;
+    let redis_bind: SocketAddr = std::env::var("PICKET_REDIS_BIND")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "0.0.0.0:6380".to_string())
         .parse()?;
 
     if matches!(config.role, NodeRole::All | NodeRole::Gateway) {
@@ -97,6 +107,13 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
         tokio::spawn(async move {
             if let Err(err) = picket_gateway_db::serve_mysql_proxy(mysql_bind, mysql_deps).await {
                 error!(%mysql_bind, error = %err, "MySQL proxy gateway terminated unexpectedly");
+            }
+        });
+
+        let redis_deps = state.db_gateway_deps();
+        tokio::spawn(async move {
+            if let Err(err) = picket_gateway_db::serve_redis_proxy(redis_bind, redis_deps).await {
+                error!(%redis_bind, error = %err, "Redis proxy gateway terminated unexpectedly");
             }
         });
     }
@@ -131,6 +148,7 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
         ssh_bind = %config.ssh_bind,
         %pg_bind,
         %mysql_bind,
+        %redis_bind,
         "picket-server listening"
     );
 

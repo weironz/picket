@@ -2,6 +2,7 @@ pub mod agents;
 pub mod assets;
 pub mod audit;
 pub mod auth;
+pub mod bots;
 pub mod command_rules;
 pub mod db_query;
 pub mod enterprise;
@@ -68,6 +69,10 @@ pub fn router() -> Router<AppState> {
         .route("/agents/enroll", post(agents::enroll_agent))
         .route("/agents/{id}", delete(agents::revoke_agent))
         .route("/agent/tunnel", get(agents::agent_tunnel_ws))
+        // Machine ID (`tbot`) Short-Lived Workload Credential Renewal
+        .route("/bots", get(bots::list_bots).post(bots::create_bot))
+        .route("/bots/{id}", delete(bots::delete_bot))
+        .route("/bots/renew", post(bots::renew_bot_credentials))
         // JIT Temporary Access Approvals & Notification Webhooks
         .route(
             "/jit/requests",

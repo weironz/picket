@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 use picket_api_types::{
-    AgentDto, AgentMode, AgentStatus, CreateAgentTokenRequest, CreateAgentTokenResponse, UserRole,
+    AgentDto, AgentMode, AgentStatus, CreateAgentTokenRequest, CreateAgentTokenResponse,
+    CreateMachineBotRequest, CreateMachineBotResponse, MachineBotDto, UserRole,
 };
 
 use crate::api_client;
@@ -10,11 +11,18 @@ use crate::state::{AppContext, ConsoleShell};
 pub fn AgentsPage() -> Element {
     let mut ctx = use_context::<AppContext>();
     let mut agents = use_signal(Vec::<AgentDto>::new);
+    let mut bots = use_signal(Vec::<MachineBotDto>::new);
     let mut name_hint = use_signal(String::new);
     let mut mode = use_signal(|| "subnet".to_string());
     let mut cidrs_input = use_signal(|| "10.1.30.0/24".to_string());
     let mut ttl_mins = use_signal(|| "60".to_string());
     let mut issued_token = use_signal(|| Option::<CreateAgentTokenResponse>::None);
+
+    // Machine ID (`tbot`) form signals
+    let mut bot_name = use_signal(String::new);
+    let mut bot_principal = use_signal(|| "ops".to_string());
+    let mut bot_ttl_secs = use_signal(|| "3600".to_string());
+    let mut issued_bot = use_signal(|| Option::<CreateMachineBotResponse>::None);
 
     let is_admin = ctx
         .current_user
@@ -27,6 +35,9 @@ pub fn AgentsPage() -> Element {
             match api_client::list_agents().await {
                 Ok(list) => agents.set(list),
                 Err(e) => ctx.show_error(e.message),
+            }
+            if is_admin && let Ok(bot_list) = api_client::list_bots().await {
+                bots.set(bot_list);
             }
         });
     };
@@ -239,6 +250,144 @@ pub fn AgentsPage() -> Element {
                                                             }
                                                         } else {
                                                             span { style: "font-size: 12px; color: var(--text-muted);", "已失效" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if is_admin {
+                    div { class: "pk-card", style: "margin-top: 20px;",
+                        h3 { style: "margin-top: 0;", "Machine ID 自动化证书机器人 (picket-agent bot / tbot)" }
+                        p { style: "font-size: 12px; color: var(--text-muted); margin-top: 0;",
+                            "为 CI/CD 流水线与微服务工作负载自动持续续签短效 OpenSSH 用户证书与 X.509 mTLS 证书，彻底消除静态私钥与长效 Token。"
+                        }
+                        div { class: "pk-grid-2",
+                            div { class: "pk-field",
+                                label { class: "pk-label", "机器人名称 (Bot Name)" }
+                                input {
+                                    class: "pk-input pk-mono",
+                                    value: "{bot_name}",
+                                    oninput: move |e| bot_name.set(e.value()),
+                                    placeholder: "ci-deploy-bot",
+                                }
+                            }
+                            div { class: "pk-field",
+                                label { class: "pk-label", "映射系统身份 (Principal)" }
+                                input {
+                                    class: "pk-input pk-mono",
+                                    value: "{bot_principal}",
+                                    oninput: move |e| bot_principal.set(e.value()),
+                                    placeholder: "ops",
+                                }
+                            }
+                            div { class: "pk-field",
+                                label { class: "pk-label", "单次签发证书有效期（秒，60~86400）" }
+                                input {
+                                    class: "pk-input pk-mono",
+                                    value: "{bot_ttl_secs}",
+                                    oninput: move |e| bot_ttl_secs.set(e.value()),
+                                }
+                            }
+                        }
+                        button {
+                            class: "pk-btn pk-btn-primary pk-btn-sm",
+                            onclick: move |_| {
+                                let req = CreateMachineBotRequest {
+                                    name: bot_name.read().trim().to_string(),
+                                    principal_username: bot_principal.read().trim().to_string(),
+                                    allowed_principals: vec![],
+                                    ttl_secs: bot_ttl_secs.read().parse().unwrap_or(3600),
+                                    expires_in_days: Some(90),
+                                };
+                                spawn(async move {
+                                    match api_client::create_bot(&req).await {
+                                        Ok(resp) => {
+                                            bot_name.set(String::new());
+                                            ctx.show_info(format!("已创建 Machine ID 机器人：{}", resp.bot.name));
+                                            issued_bot.set(Some(resp));
+                                            reload();
+                                        }
+                                        Err(e) => ctx.show_error(e.message),
+                                    }
+                                });
+                            },
+                            "创建 Machine ID 机器人"
+                        }
+
+                        if let Some(created) = issued_bot.read().clone() {
+                            {
+                                let cmd = format!(
+                                    "picket-agent bot --server https://<picket-host> --token {} --out-dir ./bot-certs",
+                                    created.bot_token
+                                );
+                                let cmd_copy = cmd.clone();
+                                rsx! {
+                                    div { class: "pk-code-box", style: "margin-top: 12px;",
+                                        div { style: "font-size: 12px; color: #fcd34d; margin-bottom: 6px;",
+                                            "机器人令牌仅展示一次，请立即保存并启动续签守护进程："
+                                        }
+                                        div { "{cmd}" }
+                                        button {
+                                            class: "pk-btn pk-btn-sm",
+                                            style: "margin-top: 8px;",
+                                            onclick: move |_| {
+                                                let c = cmd_copy.clone();
+                                                spawn(async move {
+                                                    api_client::copy_to_clipboard(&c).await;
+                                                    ctx.show_info("已复制 picket-agent bot 启动命令");
+                                                });
+                                            },
+                                            "复制启动命令"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if !bots.read().is_empty() {
+                            table { class: "pk-table", style: "margin-top: 14px;",
+                                thead {
+                                    tr {
+                                        th { "机器人名称" }
+                                        th { "Principal" }
+                                        th { "证书 TTL" }
+                                        th { "最近续签" }
+                                        th { "操作" }
+                                    }
+                                }
+                                tbody {
+                                    for b in bots.read().iter() {
+                                        {
+                                            let bid = b.id;
+                                            let renewed = b
+                                                .last_renewed_at
+                                                .map(|t| t.format("%m-%d %H:%M:%S").to_string())
+                                                .unwrap_or_else(|| "尚未续签".to_string());
+                                            rsx! {
+                                                tr { key: "{bid}",
+                                                    td { style: "font-weight: 600;", "{b.name}" }
+                                                    td { class: "pk-mono", "{b.principal_username}" }
+                                                    td { class: "pk-mono", "{b.ttl_secs}s" }
+                                                    td { class: "pk-mono", "{renewed}" }
+                                                    td {
+                                                        button {
+                                                            class: "pk-btn pk-btn-danger pk-btn-sm",
+                                                            onclick: move |_| {
+                                                                spawn(async move {
+                                                                    if api_client::delete_bot(bid).await.is_ok() {
+                                                                        ctx.show_info("已吊销 Machine ID 机器人");
+                                                                        reload();
+                                                                    }
+                                                                });
+                                                            },
+                                                            "吊销"
                                                         }
                                                     }
                                                 }

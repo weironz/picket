@@ -102,6 +102,10 @@ pub fn AssetsPage() -> Element {
                                                 port.set("3306".into());
                                                 auth_mode.set("vault".into());
                                             }
+                                            "redis" => {
+                                                port.set("6379".into());
+                                                auth_mode.set("vault".into());
+                                            }
                                             "k8s" => {
                                                 port.set("6443".into());
                                                 auth_mode.set("vault".into());
@@ -119,6 +123,7 @@ pub fn AssetsPage() -> Element {
                                     option { value: "ssh", "SSH 主机 (port 22)" }
                                     option { value: "postgres", "PostgreSQL 数据库 (port 5432)" }
                                     option { value: "mysql", "MySQL 数据库 (port 3306)" }
+                                    option { value: "redis", "Redis 缓存数据库 (port 6379)" }
                                     option { value: "k8s", "Kubernetes API 集群 (port 6443)" }
                                     option { value: "rdp", "Windows / Linux RDP 桌面 (port 3389)" }
                                 }
@@ -167,6 +172,7 @@ pub fn AssetsPage() -> Element {
                                 let proto = match protocol.read().as_str() {
                                     "postgres" => AssetProtocol::Postgres,
                                     "mysql" => AssetProtocol::Mysql,
+                                    "redis" => AssetProtocol::Redis,
                                     "k8s" => AssetProtocol::K8s,
                                     "rdp" => AssetProtocol::Rdp,
                                     _ => AssetProtocol::Ssh,
@@ -174,6 +180,7 @@ pub fn AssetsPage() -> Element {
                                 let default_port = match proto {
                                     AssetProtocol::Postgres => 5432,
                                     AssetProtocol::Mysql => 3306,
+                                    AssetProtocol::Redis => 6379,
                                     AssetProtocol::K8s => 6443,
                                     AssetProtocol::Rdp => 3389,
                                     _ => 22,

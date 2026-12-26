@@ -77,6 +77,27 @@ enum AgentCommand {
         )]
         state_dir: PathBuf,
     },
+
+    /// Continuously renew short-lived OpenSSH and X.509 mTLS workload certificates (Machine ID / `tbot` parity).
+    Bot {
+        #[arg(long, env = "PICKET_SERVER_URL")]
+        server: String,
+
+        #[arg(long, env = "PICKET_BOT_TOKEN")]
+        token: String,
+
+        #[arg(long, default_value = "./picket-bot-certs")]
+        out_dir: PathBuf,
+
+        #[arg(long, default_value_t = 1200)]
+        interval_secs: u64,
+
+        #[arg(long)]
+        once: bool,
+
+        #[arg(long)]
+        san: Vec<String>,
+    },
 }
 
 #[tokio::main]
@@ -224,6 +245,46 @@ async fn dispatch(cli: AgentCli) -> Result<(), AppError> {
             println!("Cert Fingerprint: {}", state.cert_fingerprint);
             println!("Cert Expires At:  {}", state.cert_expires_at);
             Ok(())
+        }
+        AgentCommand::Bot {
+            server,
+            token,
+            out_dir,
+            interval_secs,
+            once,
+            san,
+        } => {
+            if once {
+                let renewed =
+                    picket_agent::bot::renew_bot_once(&server, &token, &out_dir, &san).await?;
+                info!(
+                    bot = %renewed.bot_name,
+                    principal = %renewed.principal,
+                    expires_at = %renewed.expires_at,
+                    out_dir = %out_dir.display(),
+                    "Machine ID single-shot renewal completed"
+                );
+                return Ok(());
+            }
+
+            let (shutdown_tx, shutdown_rx) = watch::channel(false);
+            let ctrl_c_tx = shutdown_tx.clone();
+            tokio::spawn(async move {
+                if tokio::signal::ctrl_c().await.is_ok() {
+                    info!("received shutdown signal, stopping Machine ID bot loop");
+                    let _ = ctrl_c_tx.send(true);
+                }
+            });
+
+            picket_agent::bot::run_bot_loop(
+                &server,
+                &token,
+                &out_dir,
+                interval_secs,
+                &san,
+                shutdown_rx,
+            )
+            .await
         }
     }
 }

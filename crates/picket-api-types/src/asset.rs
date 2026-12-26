@@ -10,6 +10,7 @@ pub enum AssetProtocol {
     Ssh,
     Postgres,
     Mysql,
+    Redis,
     Rdp,
     K8s,
 }
@@ -21,6 +22,7 @@ impl AssetProtocol {
             Self::Ssh => "ssh",
             Self::Postgres => "postgres",
             Self::Mysql => "mysql",
+            Self::Redis => "redis",
             Self::Rdp => "rdp",
             Self::K8s => "k8s",
         }

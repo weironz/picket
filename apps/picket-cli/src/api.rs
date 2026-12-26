@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use picket_api_types::{
-    AccessRequestDto, AgentDto, AssetDto, CreateAccessRequestPayload, LoginRequest, LoginResponse,
+    AccessRequestDto, AgentDto, AssetDto, CreateAccessRequestPayload, K8sClientCertResponse,
+    LoginRequest, LoginResponse, WebAppDto,
 };
 use picket_core::AppError;
 use reqwest::header::SET_COOKIE;
@@ -126,11 +127,46 @@ impl PicketCliClient {
             .await
             .map_err(|e| AppError::Protocol(format!("read kubeconfig failed: {e}")))?;
         if !status.is_success() {
-            return Err(AppError::Protocol(format!(
-                "GET /api/v1/k8s/{asset_id}/kubeconfig -> {status}: {text}"
-            )));
+            return Err(map_http_error(
+                "GET",
+                &format!("/api/v1/k8s/{asset_id}/kubeconfig"),
+                status,
+                &text,
+            ));
         }
         Ok(text)
+    }
+
+    pub async fn issue_k8s_client_cert(
+        &self,
+        asset_id: uuid::Uuid,
+        ttl_secs: Option<u64>,
+    ) -> Result<K8sClientCertResponse, AppError> {
+        let path = format!("/api/v1/k8s/{asset_id}/client-cert");
+        let url = format!("{}{path}", self.server_url);
+        let mut req = self.http.post(&url);
+        if let Some(ttl) = ttl_secs {
+            req = req.json(&serde_json::json!({ "ttl_secs": ttl }));
+        }
+        if let Some(ref cookie) = self.session_cookie {
+            req = req.header("cookie", cookie);
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| AppError::Protocol(format!("POST {url} failed: {e}")))?;
+        let status = resp.status();
+        if !status.is_success() {
+            let text = resp.text().await.unwrap_or_default();
+            return Err(map_http_error("POST", &path, status, &text));
+        }
+        resp.json()
+            .await
+            .map_err(|e| AppError::Protocol(format!("invalid JSON from {path}: {e}")))
+    }
+
+    pub async fn list_web_apps(&self) -> Result<Vec<WebAppDto>, AppError> {
+        self.get_json("/api/v1/web-apps").await
     }
 
     async fn get_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, AppError> {
@@ -179,5 +215,16 @@ impl PicketCliClient {
         resp.json()
             .await
             .map_err(|e| AppError::Protocol(format!("invalid JSON from {path}: {e}")))
+    }
+}
+
+fn map_http_error(method: &str, path: &str, status: reqwest::StatusCode, body: &str) -> AppError {
+    let msg = format!("{method} {path} -> {status}: {body}");
+    match status {
+        reqwest::StatusCode::UNAUTHORIZED => AppError::Unauthorized(msg),
+        reqwest::StatusCode::FORBIDDEN => AppError::Forbidden(msg),
+        reqwest::StatusCode::NOT_FOUND => AppError::NotFound(msg),
+        reqwest::StatusCode::BAD_REQUEST => AppError::BadRequest(msg),
+        _ => AppError::Protocol(msg),
     }
 }

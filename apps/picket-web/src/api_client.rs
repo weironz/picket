@@ -709,3 +709,19 @@ pub async fn fetch_rdp_recording_frames(
     )
     .await
 }
+
+// === Phase 6: Machine ID (`picket-agent bot` / `tbot`) ===
+
+pub async fn list_bots() -> Result<Vec<MachineBotDto>, ApiClientError> {
+    request_json("GET", "/api/v1/bots", None).await
+}
+
+pub async fn create_bot(
+    req: &CreateMachineBotRequest,
+) -> Result<CreateMachineBotResponse, ApiClientError> {
+    request_json("POST", "/api/v1/bots", to_val(req)).await
+}
+
+pub async fn delete_bot(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/bots/{id}"), None).await
+}

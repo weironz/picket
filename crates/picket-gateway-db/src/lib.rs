@@ -6,6 +6,7 @@
 
 pub mod mysql_proxy;
 pub mod pg_proxy;
+pub mod redis_proxy;
 pub mod sql_guard;
 
 use std::collections::BTreeMap;
@@ -28,6 +29,7 @@ pub use mysql_proxy::{
     MysqlQueryResult, execute_mysql_query, scrub_mysql_text_row_packet, serve_mysql_proxy,
 };
 pub use pg_proxy::{scrub_pg_data_row_packet, serve_postgres_proxy};
+pub use redis_proxy::{inspect_redis_command, serve_redis_proxy, serve_redis_proxy_on_listener};
 pub use sql_guard::{SqlGuardDecision, SqlRiskGuard, inspect_sql_ast};
 
 /// Shared runtime dependencies for PostgreSQL and MySQL transparent proxy listeners.

@@ -364,6 +364,7 @@ fn parse_assets_csv(csv_text: &str) -> Result<Vec<CreateAssetRequest>, ApiError>
         let protocol = match cols[1].to_ascii_lowercase().as_str() {
             "postgres" | "pg" => AssetProtocol::Postgres,
             "mysql" => AssetProtocol::Mysql,
+            "redis" => AssetProtocol::Redis,
             "k8s" | "kubernetes" => AssetProtocol::K8s,
             "rdp" => AssetProtocol::Rdp,
             _ => AssetProtocol::Ssh,
@@ -371,6 +372,7 @@ fn parse_assets_csv(csv_text: &str) -> Result<Vec<CreateAssetRequest>, ApiError>
         let default_port = match protocol {
             AssetProtocol::Postgres => 5432,
             AssetProtocol::Mysql => 3306,
+            AssetProtocol::Redis => 6379,
             AssetProtocol::K8s => 6443,
             AssetProtocol::Rdp => 3389,
             AssetProtocol::Ssh => 22,

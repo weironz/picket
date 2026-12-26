@@ -213,7 +213,17 @@ pub fn WebAppsPage() -> Element {
                                                         div { style: "font-size: 11px; color: var(--text-muted);", "{app.description}" }
                                                     }
                                                 }
-                                                td { class: "pk-mono", "{app.proxy_path}" }
+                                                td { class: "pk-mono",
+                                                    div { "{app.proxy_path}" }
+                                                    if let Some(ref sub) = app.subdomain_url {
+                                                        a {
+                                                            href: "{sub}",
+                                                            target: "_blank",
+                                                            style: "font-size: 11px; color: #93c5fd;",
+                                                            "{sub}"
+                                                        }
+                                                    }
+                                                }
                                                 td { class: "pk-mono", style: "font-size: 12px;", "{app.upstream_url}" }
                                                 td {
                                                     span { class: "pk-badge pk-badge-blue", "{app.env}" }
