@@ -190,6 +190,7 @@ async fn rest_ws_ssh_live_watch_sftp_and_recording_e2e() {
             host: "127.0.0.1".to_string(),
             port: 2223,
             auth_mode: AssetAuthMode::SshCa,
+            agent_id: None,
             env: AssetEnv::Dev,
             host_key_fingerprint: None,
             tags: Default::default(),

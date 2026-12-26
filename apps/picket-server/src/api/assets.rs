@@ -72,8 +72,8 @@ pub async fn create_asset(
     let tags_json = serde_json::to_value(&req.tags).unwrap_or_else(|_| serde_json::json!({}));
     let row = sqlx::query_as::<_, AssetRow>(
         "INSERT INTO assets \
-         (id, name, protocol, host, port, auth_mode, host_key_fingerprint, tags, env) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+         (id, name, protocol, host, port, auth_mode, agent_id, host_key_fingerprint, tags, env) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
          RETURNING *",
     )
     .bind(id)
@@ -82,6 +82,7 @@ pub async fn create_asset(
     .bind(host)
     .bind(i32::from(req.port))
     .bind(req.auth_mode.as_str())
+    .bind(req.agent_id)
     .bind(req.host_key_fingerprint.as_deref())
     .bind(tags_json)
     .bind(req.env.as_str())
@@ -108,6 +109,7 @@ pub async fn create_asset(
                 "host": host,
                 "port": req.port,
                 "auth_mode": req.auth_mode.as_str(),
+                "agent_id": req.agent_id,
                 "env": req.env.as_str(),
             }),
         })
@@ -304,6 +306,7 @@ pub(crate) fn asset_row_to_dto(row: &AssetRow, accounts: Vec<AssetAccountDto>) -
             "vault" => AssetAuthMode::Vault,
             _ => AssetAuthMode::SshCa,
         },
+        agent_id: row.agent_id,
         env: match row.env.as_str() {
             "prod" => AssetEnv::Prod,
             "staging" => AssetEnv::Staging,

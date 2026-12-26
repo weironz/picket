@@ -89,6 +89,7 @@ pub fn AssetsPage() -> Element {
                                     host: host.read().clone(),
                                     port: port.read().parse().unwrap_or(22),
                                     auth_mode: if auth_mode.read().as_str() == "vault" { AssetAuthMode::Vault } else { AssetAuthMode::SshCa },
+                                    agent_id: None,
                                     env: match env.read().as_str() {
                                         "prod" => AssetEnv::Prod,
                                         "staging" => AssetEnv::Staging,

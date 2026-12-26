@@ -99,6 +99,8 @@ pub struct AssetDto {
     pub host: String,
     pub port: u16,
     pub auth_mode: AssetAuthMode,
+    #[serde(default)]
+    pub agent_id: Option<Uuid>,
     pub env: AssetEnv,
     pub host_key_fingerprint: Option<String>,
     pub tags: BTreeMap<String, String>,
@@ -116,6 +118,8 @@ pub struct CreateAssetRequest {
     pub port: u16,
     #[serde(default = "default_auth_mode")]
     pub auth_mode: AssetAuthMode,
+    #[serde(default)]
+    pub agent_id: Option<Uuid>,
     #[serde(default = "default_env")]
     pub env: AssetEnv,
     pub host_key_fingerprint: Option<String>,

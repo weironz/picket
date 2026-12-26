@@ -11,12 +11,14 @@ workspace = true
 
 [dependencies]
 chrono.workspace = true
+hex.workspace = true
 picket-core.workspace = true
 picket-db.workspace = true
 picket-vault.workspace = true
 rand.workspace = true
 rcgen.workspace = true
 russh.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 uuid.workspace = true

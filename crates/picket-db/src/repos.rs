@@ -175,6 +175,115 @@ pub struct AuditEventRow {
     pub detail: serde_json::Value,
 }
 
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct AgentRow {
+    pub id: Uuid,
+    pub name: String,
+    pub mode: String,
+    pub allowed_cidrs: serde_json::Value,
+    pub status: String,
+    pub version: String,
+    pub cert_fingerprint: String,
+    pub auth_token_hash: Vec<u8>,
+    pub last_heartbeat_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct AgentEnrollmentTokenRow {
+    pub id: Uuid,
+    pub token_hash: Vec<u8>,
+    pub name_hint: String,
+    pub mode: String,
+    pub allowed_cidrs: serde_json::Value,
+    pub expires_at: DateTime<Utc>,
+    pub used_at: Option<DateTime<Utc>>,
+    pub used_by_agent_id: Option<Uuid>,
+    pub created_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct AccessRequestRow {
+    pub id: Uuid,
+    pub requester_id: Uuid,
+    pub asset_id: Uuid,
+    pub asset_account_id: Option<Uuid>,
+    pub os_username: String,
+    pub action: String,
+    pub reason: String,
+    pub duration_mins: i32,
+    pub status: String,
+    pub approver_id: Option<Uuid>,
+    pub decision_note: String,
+    pub approved_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct WebhookChannelRow {
+    pub id: Uuid,
+    pub name: String,
+    pub provider: String,
+    pub webhook_url_enc: Vec<u8>,
+    pub webhook_nonce: Vec<u8>,
+    pub webhook_dek_id: Uuid,
+    pub signing_secret_enc: Option<Vec<u8>>,
+    pub signing_nonce: Option<Vec<u8>>,
+    pub signing_dek_id: Option<Uuid>,
+    pub is_enabled: bool,
+    pub created_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct McpTokenRow {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub sponsor_user_id: Uuid,
+    pub name: String,
+    pub token_hash: Vec<u8>,
+    pub allowed_tools: serde_json::Value,
+    pub expires_at: DateTime<Utc>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub last_used_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct McpApprovalRequestRow {
+    pub id: Uuid,
+    pub mcp_token_id: Uuid,
+    pub agent_user_id: Uuid,
+    pub sponsor_user_id: Uuid,
+    pub asset_id: Uuid,
+    pub os_username: String,
+    pub command_text: String,
+    pub rationale: String,
+    pub status: String,
+    pub decided_by: Option<Uuid>,
+    pub decision_note: String,
+    pub decided_at: Option<DateTime<Utc>>,
+    pub executed_at: Option<DateTime<Utc>>,
+    pub expires_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct WebAuthnCredentialRow {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub credential_id: Vec<u8>,
+    pub passkey_json: serde_json::Value,
+    pub label: String,
+    pub sign_count: i64,
+    pub last_used_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
 /// Unified typed repository facade over PostgreSQL.
 #[derive(Debug, Clone)]
 pub struct PicketRepo {

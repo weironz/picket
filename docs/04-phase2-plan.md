@@ -83,9 +83,9 @@ flowchart TD
     - `issue_agent_cert(agent_id, agent_name, ttl_days)`：签发由 Root CA 签名的 Agent 端叶证书 + 私钥（支持 mTLS 双向验证与证书指纹登记）。
   - `crates/picket-api-types/src/{agent, jit, mcp}.rs`：WASM 安全的 Phase 2 DTO 契约。
 - **验收标准**：
-  - [ ] 迁移幂等执行通过，新表外键/索引完整；
-  - [ ] `X509CaService` 集成测试验证 Root CA 重启持久化、Agent 证书签发与 SAN/指纹校验通过；
-  - [ ] `picket-api-types` 保持 `wasm32-unknown-unknown` 零污染。
+  - [x] 迁移幂等执行通过，新表外键/索引完整；
+  - [x] `X509CaService` 集成测试验证 Root CA 重启持久化、Agent 证书签发与 SAN/指纹校验通过；
+  - [x] `picket-api-types` 保持 `wasm32-unknown-unknown` 零污染。
 
 ---
 

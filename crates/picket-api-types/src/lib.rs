@@ -3,17 +3,23 @@
 //! Must remain free of native server runtime dependencies (`tokio`, `sqlx`, `russh`)
 //! so `picket-web` compiles cleanly to `wasm32-unknown-unknown`.
 
+pub mod agent;
 pub mod asset;
 pub mod audit;
 pub mod auth;
+pub mod jit;
+pub mod mcp;
 pub mod pagination;
 pub mod policy;
 pub mod session;
 pub mod ws_frame;
 
+pub use agent::*;
 pub use asset::*;
 pub use audit::*;
 pub use auth::*;
+pub use jit::*;
+pub use mcp::*;
 pub use pagination::*;
 pub use policy::*;
 pub use session::*;
