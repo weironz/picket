@@ -199,17 +199,17 @@ flowchart TD
 
 - **目标**：完成反向隧道并发压测、多二进制发布流水线升级与 `v0.2.0` 正式发版。
 - **详细任务清单**：
-  - [ ] 编写反向隧道并发压测 `apps/picket-server/tests/load_tunnel.rs`：单 `picket-agent` 复用 100 条并发 SSH 通道稳定传输且断线后无内存/句柄泄漏；
-  - [ ] 更新 `justfile` 与 `Dockerfile`：`just build-release v0.2.0` 同步产出 `picket-server`、`picket-agent`、`picket-cli` 三个独立静态优化二进制及 `.sha256` 校验和；
-  - [ ] 全工作区 `just check`（含 `cargo-deny` 零 OpenSSL / 零 GPL-AGPL）与 `just test` 100% 全绿；
-  - [ ] 更新管理机 `10.1.30.49` 试运行环境至 `v0.2.0` 并发布 GitHub Tag & Release `v0.2.0`。
+  - [x] 编写反向隧道并发压测 `apps/picket-server/tests/load_tunnel.rs`：单 `picket-agent` 复用 100 条并发 SSH 通道稳定传输且断线后无内存/句柄泄漏；
+  - [x] 更新 `justfile` 与 `Dockerfile`：`just build-release v0.2.0` 同步产出 `picket-server`、`picket-agent`、`picket-cli` 三个独立静态优化二进制及 `.sha256` 校验和；
+  - [x] 全工作区 `just check`（含 `cargo-deny` 零 OpenSSL / 零 GPL-AGPL）与 `just test` 100% 全绿；
+  - [x] 更新管理机 `10.1.30.49` 试运行环境至 `v0.2.0` 并发布 GitHub Tag & Release `v0.2.0`。
 
 ---
 
 ## 4. Phase 2 验收标准（Definition of Done）
 
-- [ ] **无公网 IP 穿透验收**：目标私网仅部署 `picket-agent`（零入站端口），通过 Web 终端、Web SFTP 与原生 `ssh -p 2222` 均能无缝连接目标机并完成录制审计。
-- [ ] **生产零常驻权限（JIT）验收**：配置要求 `has_approved_ticket == true` 的 Cedar 策略后，无工单必被拒；发起申请 -> 管理员批准 -> 限时内放行 -> 撤销/过期立即失效。
-- [ ] **PAM for AI（MCP）验收**：AI Agent 持受控 MCP 令牌调用只读工具可自动审计留痕并归因到人类责任人；写操作必须经人类审批才可执行；高危破坏指令 100% 确定性阻断。
-- [ ] **Passkey 与 CLI 验收**：支持 FIDO2 Passkey 注册与登录接口闭环，`picket-cli` 支持 `login / ls / request / ssh`。
-- [ ] **安全与性能基线**：全工作区 `cargo clippy -- -D warnings` 与 `cargo deny check` 零报错；单 Agent 100 并发隧道流稳定无泄漏。
+- [x] **无公网 IP 穿透验收**：目标私网仅部署 `picket-agent`（零入站端口），通过 Web 终端、Web SFTP 与原生 `ssh -p 2222` 均能无缝连接目标机并完成录制审计。
+- [x] **生产零常驻权限（JIT）验收**：配置要求 `has_approved_ticket == true` 的 Cedar 策略后，无工单必被拒；发起申请 -> 管理员批准 -> 限时内放行 -> 撤销/过期立即失效。
+- [x] **PAM for AI（MCP）验收**：AI Agent 持受控 MCP 令牌调用只读工具可自动审计留痕并归因到人类责任人；写操作必须经人类审批才可执行；高危破坏指令 100% 确定性阻断。
+- [x] **Passkey 与 CLI 验收**：支持 FIDO2 Passkey 注册与登录接口闭环，`picket-cli` 支持 `login / ls / request / ssh`。
+- [x] **安全与性能基线**：全工作区 `cargo clippy -- -D warnings` 与 `cargo deny check` 零报错；单 Agent 100 并发隧道流稳定无泄漏。

@@ -126,11 +126,11 @@ build-web:
     cp -a target/dx/picket-web/release/web/public/. apps/picket-web/dist/
     @echo "✅ Synced production Web UI bundle into apps/picket-web/dist"
 
-# Build single self-contained production binary (embedding Web UI) and package tarball + SHA256
+# Build self-contained production binaries (picket-server + picket-agent + picket CLI) and package tarball + SHA256
 build-release version="dev": build-web
     #!/usr/bin/env bash
     set -euo pipefail
-    cargo build --release -p {{binary}}
+    cargo build --release -p {{binary}} -p picket-agent -p picket-cli
     OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
     ARCH="$(uname -m)"
     PKG_NAME="picket-${OS}-${ARCH}-{{version}}"
@@ -138,13 +138,15 @@ build-release version="dev": build-web
     rm -rf "${STAGE_DIR}"
     mkdir -p "${STAGE_DIR}"
     cp "target/release/{{binary}}" "${STAGE_DIR}/{{binary}}"
+    cp "target/release/picket-agent" "${STAGE_DIR}/picket-agent"
+    cp "target/release/picket" "${STAGE_DIR}/picket"
     cp "{{prod_compose}}" "${STAGE_DIR}/compose.yaml"
     cp ".env.example" "${STAGE_DIR}/.env.example"
     cp "LICENSE" "${STAGE_DIR}/LICENSE"
     tar -C dist -czf "dist/${PKG_NAME}.tar.gz" "${PKG_NAME}"
     (cd dist && sha256sum "${PKG_NAME}.tar.gz" > "${PKG_NAME}.tar.gz.sha256")
     rm -rf "${STAGE_DIR}"
-    echo "✅ Built release archive: dist/${PKG_NAME}.tar.gz"
+    echo "✅ Built multi-binary release archive: dist/${PKG_NAME}.tar.gz"
     cat "dist/${PKG_NAME}.tar.gz.sha256"
 
 # Build production multi-stage Docker image
