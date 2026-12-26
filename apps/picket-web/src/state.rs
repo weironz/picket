@@ -60,7 +60,7 @@ pub fn ConsoleShell(active: String, children: Element) -> Element {
                         div { class: "pk-brand-badge", "P" }
                         div {
                             div { class: "pk-brand-title", "Picket" }
-                            div { class: "pk-brand-sub", "零信任堡垒机 v0.2" }
+                            div { class: "pk-brand-sub", "零信任堡垒机 v0.3" }
                         }
                     }
                     nav { class: "pk-nav",

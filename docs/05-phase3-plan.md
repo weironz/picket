@@ -77,3 +77,6 @@ flowchart TD
 - 升级 `10.1.30.49:~/data/picket/` 到 `v0.3.0`（暴露 `:8888` Web、`:2222` SSH、`:5433` PostgreSQL 透明代理、`:3307` MySQL 透明代理）；
 - 在 `10.1.30.49` 隔离试运行栈中**真实注册并拉起一个 `picket-agent` 穿透节点**，新增一条经由该 Agent 反向穿透的 `demo-target-tunneled` 资产与一条自检 PostgreSQL 透明代理资产，实机验证穿透 SSH、数据库代理 SQL 拦截与 AI 风险研判；
 - 推送 `main` 并打标发布 GitHub Release **`v0.3.0`**。
+- **验收**：
+  - [x] `v0.3.0` 三二进制发布包构建通过，推送 `main` 并发布 GitHub Release `v0.3.0`；
+  - [x] `10.1.30.49` 隔离试运行栈热升级至 `v0.3.0`，在线 `picket-agent` 穿透 SSH、`:5433` PostgreSQL 透明代理 SQL 拦截与 AI 离线风险研判全部实机验证通过。
