@@ -10,4 +10,14 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+chrono.workspace = true
+picket-core.workspace = true
+picket-db.workspace = true
+picket-vault.workspace = true
+rand.workspace = true
+rcgen.workspace = true
+russh.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
 uuid.workspace = true
+zeroize.workspace = true

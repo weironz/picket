@@ -1,11 +1,36 @@
 //! Envelope encryption vault (`Root KEK` -> `DEK` -> `Asset Account Secret`) with AAD ciphertext-transplant protection.
-//!
-//! Full `ChaCha20-Poly1305` implementation lands in Step 3 of the MVP plan.
 
-use uuid::Uuid;
+pub mod envelope;
+pub mod rotation;
 
-/// Construct deterministic Additional Authenticated Data (AAD) binding a secret ciphertext to its exact account row.
-#[must_use]
-pub fn account_secret_aad(asset_account_id: Uuid) -> [u8; 16] {
-    *asset_account_id.as_bytes()
+pub use rotation::{SealedSecret, VaultService, account_secret_aad};
+
+#[cfg(test)]
+mod tests {
+    use picket_core::new_id_v7;
+
+    use super::account_secret_aad;
+    use super::envelope::{generate_random_dek, open_with_key, seal_with_key};
+
+    #[test]
+    fn aead_prevents_ciphertext_transplanting_across_accounts() {
+        let dek = generate_random_dek();
+        let account_a = new_id_v7();
+        let account_b = new_id_v7();
+
+        let (ciphertext, nonce) =
+            seal_with_key(&dek, &account_secret_aad(account_a), b"prod-root-password")
+                .expect("seal should succeed");
+
+        let decrypted = open_with_key(&dek, &account_secret_aad(account_a), &ciphertext, &nonce)
+            .expect("decrypt with matching account AAD must succeed");
+        assert_eq!(decrypted, b"prod-root-password");
+
+        // Attempting to decrypt account_a's ciphertext under account_b's AAD MUST fail!
+        let transplanted = open_with_key(&dek, &account_secret_aad(account_b), &ciphertext, &nonce);
+        assert!(
+            transplanted.is_err(),
+            "ciphertext transplanted to another account_id must fail AAD verification"
+        );
+    }
 }
