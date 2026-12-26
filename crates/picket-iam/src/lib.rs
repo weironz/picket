@@ -1,16 +1,18 @@
 //! Identity and Access Management: Argon2id password auth, TOTP MFA, OIDC PKCE, and session security.
-//!
-//! Full authentication workflows land in Step 4 of the MVP plan.
 
-use picket_api_types::PrincipalType;
-use uuid::Uuid;
+pub mod bootstrap;
+pub mod middleware;
+pub mod oidc;
+pub mod password;
+pub mod session;
+pub mod totp;
 
-/// Authenticated caller context propagated through HTTP and SSH gateway layers.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AuthenticatedPrincipal {
-    pub id: Uuid,
-    pub username: String,
-    pub principal_type: PrincipalType,
-    pub sponsor_user_id: Option<Uuid>,
-    pub mfa_verified: bool,
-}
+pub use bootstrap::{BootstrapOutcome, ensure_bootstrap_admin};
+pub use middleware::{
+    attach_set_cookie, build_clear_session_cookie_header, build_session_cookie_header,
+    extract_client_ip, extract_session_token,
+};
+pub use oidc::OidcClient;
+pub use password::{hash_password, verify_password};
+pub use session::{AuthenticatedPrincipal, IamService, LoginOutcome, SESSION_COOKIE_NAME};
+pub use totp::{current_totp_code, generate_and_seal_totp, verify_sealed_totp};

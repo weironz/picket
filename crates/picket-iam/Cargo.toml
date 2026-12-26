@@ -1,6 +1,6 @@
 [package]
 name = "picket-iam"
-description = "Identity authentication (Argon2id, TOTP MFA, OIDC, Passkey hooks) and session guards for Picket"
+description = "Identity authentication (Argon2id, TOTP MFA, OIDC PKCE, Passkey hooks) and session guards for Picket"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,5 +10,24 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+argon2.workspace = true
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+governor.workspace = true
+hex.workspace = true
 picket-api-types.workspace = true
+picket-core.workspace = true
+picket-db.workspace = true
+picket-vault.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+totp-rs.workspace = true
+tracing.workspace = true
 uuid.workspace = true
+zeroize.workspace = true

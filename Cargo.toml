@@ -57,11 +57,16 @@ clap = { version = "4.6", features = ["derive", "env"] }
 secrecy = "0.10"
 zeroize = { version = "1.9", features = ["derive"] }
 chacha20poly1305 = "0.10"
+argon2 = "0.5"
+totp-rs = { version = "6.0", features = ["otpauth"] }
+governor = "0.10"
 sha2 = "0.10"
 rand = "0.10"
 hex = "0.4"
+base64 = "0.22"
 rcgen = "0.14"
 russh = "0.67"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 # PostgreSQL storage
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
