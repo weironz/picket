@@ -4428,6 +4428,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "picket-gateway-rdp"
+version = "0.3.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "futures-util",
+ "picket-core",
+ "picket-db",
+ "picket-iam",
+ "picket-policy",
+ "picket-tunnel",
+ "picket-vault",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "picket-gateway-ssh"
 version = "0.3.0"
 dependencies = [
@@ -4566,6 +4586,7 @@ dependencies = [
  "picket-db",
  "picket-gateway-db",
  "picket-gateway-k8s",
+ "picket-gateway-rdp",
  "picket-gateway-ssh",
  "picket-iam",
  "picket-jit",

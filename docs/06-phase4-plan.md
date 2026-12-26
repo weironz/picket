@@ -69,7 +69,7 @@ flowchart TD
   - 实现纯 Rust RDP 协议网关：解析目标 RDP 资产、校验 Cedar `rdp:connect` + JIT、通过直连或 `picket-agent` 反向隧道拨号目标 `:3389`、完成 X.224 Connection Request / Confirm 与安全协议协商（支持 Standard RDP / TLS / Hybrid NLA 探测），通过 WebSocket（`/api/v1/ws/rdp/{asset_id}/{account_id}`）向浏览器下发帧流与会话控制事件、接收键鼠输入并记录 `sessions(protocol='rdp')` 与审计事件；
   - 浏览器端提供 HTML5 Canvas 远程桌面视口（`/rdp/:asset_id/:account_id`）及键盘/鼠标捕获组件。
 - **验收**：
-  - [ ] 集成测试 `apps/picket-server/tests/rdp_gateway_e2e.rs`（含内置模拟 RDP X.224 服务端）验证 Cedar 鉴权、X.224 握手协商、WebSocket 双向帧代理与会话审计。
+  - [x] 集成测试 `apps/picket-server/tests/rdp_gateway_e2e.rs`（含内置模拟 RDP X.224 服务端）验证 Cedar 鉴权、X.224 握手协商、WebSocket 双向帧代理与会话审计。
 
 ### Step 29（C）：Web 控制台 Phase 4 升级、跨平台 `+` 命令体验与原生桌面客户端（`apps/picket-desktop`）
 - **跨平台连接命令体验修复**：

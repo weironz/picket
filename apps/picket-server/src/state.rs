@@ -213,4 +213,15 @@ impl AppState {
             tls_config,
         }
     }
+
+    #[must_use]
+    pub fn rdp_gateway_deps(&self) -> picket_gateway_rdp::RdpGatewayDeps {
+        picket_gateway_rdp::RdpGatewayDeps {
+            node_id: self.node_id.clone(),
+            repo: self.repo.clone(),
+            vault: self.vault.clone(),
+            policy: self.policy_evaluator.clone(),
+            tunnel_registry: self.tunnel_registry.clone(),
+        }
+    }
 }

@@ -9,6 +9,7 @@ pub mod jit;
 pub mod k8s;
 pub mod mcp;
 pub mod policies;
+pub mod rdp;
 pub mod sftp;
 pub mod tickets;
 pub mod users;
@@ -168,9 +169,10 @@ pub fn router() -> Router<AppState> {
         .route("/k8s/{asset_id}/pods", get(k8s::list_k8s_pods))
         .route("/k8s/{asset_id}", any(k8s::proxy_k8s_root))
         .route("/k8s/{asset_id}/{*path}", any(k8s::proxy_k8s_path))
-        // Binary WebSocket Terminal, K8s Pod Exec & Admin Live Watch
+        // Binary WebSocket Terminal, K8s Pod Exec, RDP Desktop & Admin Live Watch
         .route("/ws/ssh", get(ws::ssh_ws::ws_ssh_handler))
         .route("/ws/k8s/{asset_id}/exec", get(k8s::ws_k8s_exec))
+        .route("/ws/rdp/{asset_id}/{account_id}", get(rdp::ws_rdp_handler))
         .route(
             "/ws/watch/{session_id}",
             get(ws::live_watch_ws::ws_live_watch_handler),

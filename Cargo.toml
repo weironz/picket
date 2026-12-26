@@ -12,6 +12,7 @@ members = [
     "crates/picket-gateway-ssh",
     "crates/picket-gateway-db",
     "crates/picket-gateway-k8s",
+    "crates/picket-gateway-rdp",
     "crates/picket-tunnel",
     "crates/picket-jit",
     "crates/picket-mcp",
@@ -54,6 +55,7 @@ picket-ai = { version = "0.3.0", path = "crates/picket-ai" }
 picket-gateway-ssh = { version = "0.3.0", path = "crates/picket-gateway-ssh" }
 picket-gateway-db = { version = "0.3.0", path = "crates/picket-gateway-db" }
 picket-gateway-k8s = { version = "0.3.0", path = "crates/picket-gateway-k8s" }
+picket-gateway-rdp = { version = "0.3.0", path = "crates/picket-gateway-rdp" }
 picket-cli = { version = "0.3.0", path = "apps/picket-cli" }
 dashmap = "6.1"
 
