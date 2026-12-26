@@ -9,7 +9,11 @@ targets = [
 all-features = false
 
 [advisories]
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0194", reason = "Transitive quick-xml 0.38 pinned by object_store 0.12; used solely against trusted internal S3 endpoints" },
+    { id = "RUSTSEC-2026-0195", reason = "Transitive quick-xml 0.38 pinned by object_store 0.12; used solely against trusted internal S3 endpoints" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained notice; required transitively by sqlx 0.8 and russh-sftp 2.4 until upstream migrates to jiff/time" },
+]
 
 [licenses]
 confidence-threshold = 0.8
@@ -33,7 +37,11 @@ allow = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+allow-wildcard-paths = true
 highlight = "all"
+deny = [
+    { crate = "openssl-sys", reason = "Picket enforces pure-Rust rustls with zero OpenSSL C dependency" },
+]
 
 [sources]
 unknown-registry = "deny"

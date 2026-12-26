@@ -34,15 +34,15 @@ unwrap_used = "warn"
 
 [workspace.dependencies]
 # Internal workspace crates actively linked
-picket-api-types = { path = "crates/picket-api-types" }
-picket-core = { path = "crates/picket-core" }
-picket-db = { path = "crates/picket-db" }
-picket-vault = { path = "crates/picket-vault" }
-picket-ca = { path = "crates/picket-ca" }
-picket-iam = { path = "crates/picket-iam" }
-picket-policy = { path = "crates/picket-policy" }
-picket-audit = { path = "crates/picket-audit" }
-picket-gateway-ssh = { path = "crates/picket-gateway-ssh" }
+picket-api-types = { version = "0.1.0", path = "crates/picket-api-types" }
+picket-core = { version = "0.1.0", path = "crates/picket-core" }
+picket-db = { version = "0.1.0", path = "crates/picket-db" }
+picket-vault = { version = "0.1.0", path = "crates/picket-vault" }
+picket-ca = { version = "0.1.0", path = "crates/picket-ca" }
+picket-iam = { version = "0.1.0", path = "crates/picket-iam" }
+picket-policy = { version = "0.1.0", path = "crates/picket-policy" }
+picket-audit = { version = "0.1.0", path = "crates/picket-audit" }
+picket-gateway-ssh = { version = "0.1.0", path = "crates/picket-gateway-ssh" }
 dashmap = "6.1"
 
 # Serialization, time & identifiers
@@ -60,6 +60,8 @@ axum = { version = "0.8", features = ["json", "ws", "macros", "multipart"] }
 tower-http = { version = "0.6", features = ["cors", "trace", "limit"] }
 tokio-util = { version = "0.7", features = ["io"] }
 futures-util = "0.3"
+rust-embed = "8.7"
+mime_guess = "2.0"
 clap = { version = "4.6", features = ["derive", "env"] }
 
 # Security & secret hygiene

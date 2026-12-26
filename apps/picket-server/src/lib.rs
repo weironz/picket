@@ -4,6 +4,7 @@ pub mod api;
 pub mod error;
 pub mod extractors;
 pub mod state;
+pub mod web_assets;
 pub mod ws;
 
 use std::net::SocketAddr;
@@ -22,13 +23,14 @@ use tracing::{error, info};
 
 pub use state::AppState;
 
-/// Build the full Axum HTTP + WebSocket router (REST API, WebSocket SSH/Watch, Streaming SFTP, Health).
+/// Build the full Axum HTTP + WebSocket router (REST API, WebSocket SSH/Watch, Streaming SFTP, Health, Embedded Web UI).
 pub fn build_router(state: AppState) -> Router {
     let role = state.role;
     Router::new()
         .route("/healthz", get(health_handler))
         .route("/api/v1/health", get(health_handler))
         .nest("/api/v1", api::router())
+        .fallback(web_assets::serve_spa)
         .with_state(state)
         .layer(DefaultBodyLimit::max(512 * 1024 * 1024))
         .layer(CorsLayer::very_permissive())

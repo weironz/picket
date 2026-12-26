@@ -86,34 +86,38 @@ impl AsciinemaRecorder {
         Ok(())
     }
 
+    /// Finish zstd compression and return `(compressed_bytes, sha256_hex, duration_ms)`.
+    pub fn finish_bytes(self) -> Result<(Bytes, String, i64), AppError> {
+        let duration_ms = self.elapsed_ms();
+        let compressed = self
+            .encoder
+            .finish()
+            .map_err(|e| AppError::Internal(format!("failed to finalize zstd cast stream: {e}")))?;
+        let sha256_checksum = hex::encode(Sha256::digest(&compressed));
+        Ok((Bytes::from(compressed), sha256_checksum, duration_ms))
+    }
+
     /// Finish compression, compute SHA-256 checksum, upload to `RecordingStore`, and register in PostgreSQL.
     pub async fn finish_and_archive(
         self,
         store: &RecordingStore,
         repo: &PicketRepo,
     ) -> Result<FinalizedRecording, AppError> {
-        let duration_ms = self.elapsed_ms();
-        let compressed = self
-            .encoder
-            .finish()
-            .map_err(|e| AppError::Internal(format!("failed to finalize zstd cast stream: {e}")))?;
-
-        let sha256_checksum = hex::encode(Sha256::digest(&compressed));
+        let session_id = self.session_id;
+        let (compressed, sha256_checksum, duration_ms) = self.finish_bytes()?;
         let size_bytes = compressed.len() as i64;
         let now = Utc::now();
         let object_key = format!(
             "recordings/{}/{}/{}.cast.zst",
             now.format("%Y"),
             now.format("%m"),
-            self.session_id
+            session_id
         );
 
-        store
-            .put_bytes(&object_key, Bytes::from(compressed))
-            .await?;
+        store.put_bytes(&object_key, compressed).await?;
 
         repo.insert_recording(&RecordingRow {
-            session_id: self.session_id,
+            session_id,
             format: FORMAT_ASCIINEMA_V2_ZST.to_string(),
             object_key: object_key.clone(),
             size_bytes,

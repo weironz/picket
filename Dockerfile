@@ -5,19 +5,24 @@ FROM rust:1-bookworm AS builder
 
 WORKDIR /src
 
-# Install WASM target and Dioxus CLI for frontend asset compilation
-RUN rustup target add wasm32-unknown-unknown && \
-    cargo install dioxus-cli --locked
+# Install WASM target, binaryen (wasm-opt), and Dioxus CLI for frontend asset compilation
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends binaryen && \
+    rm -rf /var/lib/apt/lists/* && \
+    rustup target add wasm32-unknown-unknown && \
+    cargo install dioxus-cli --version 0.7.10 --locked
 
 COPY . .
 
-# 1. Compile Dioxus Web UI (WASM + Tailwind static bundle)
-RUN dx build --package picket-web --platform web --release
+# 1. Compile Dioxus Web UI (WASM + CSS + JS bundle) and sync into apps/picket-web/dist
+RUN if [ ! -f apps/picket-web/dist/index.html ]; then \
+        dx build --package picket-web --platform web --release && \
+        mkdir -p apps/picket-web/dist && \
+        cp -a target/dx/picket-web/release/web/public/. apps/picket-web/dist/; \
+    fi
 
-# 2. Compile self-contained picket-server release binary (embedding picket-web dist)
-ENV SQLX_OFFLINE=true
-RUN cargo build --release --locked -p picket-server && \
-    strip /src/target/release/picket-server
+# 2. Compile self-contained picket-server release binary (embedding apps/picket-web/dist)
+RUN cargo build --release --locked -p picket-server
 
 # ==============================================================================
 # Minimal Hardened Runtime Stage (Zero OpenSSL / Non-Root)
