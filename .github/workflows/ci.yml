@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  DATABASE_URL: postgres://picket:picket_ci_pass@127.0.0.1:5432/picket
+  PICKET_MASTER_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+jobs:
+  check-and-test:
+    name: Lint, WASM, License Audit & Integration Tests
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: picket
+          POSTGRES_PASSWORD: picket_ci_pass
+          POSTGRES_DB: picket
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U picket -d picket"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain & WASM target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo registry & build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@cargo-deny
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (strict zero-warning gate)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Verify WASM frontend contract
+        run: cargo check --target wasm32-unknown-unknown -p picket-api-types -p picket-web
+
+      - name: Security & License audit (Zero OpenSSL / Zero GPL-AGPL)
+        run: cargo deny check
+
+      - name: Run unit & PostgreSQL integration tests
+        run: |
+          cargo test --workspace --lib
+          cargo test -p picket-db -p picket-vault -p picket-iam -p picket-policy -p picket-audit -p picket-tunnel -p picket-jit -p picket-mcp -p picket-ai
+          cargo test -p picket-server --test jit_e2e --test passkey_e2e --test cli_e2e --test load_tunnel
