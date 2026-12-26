@@ -113,3 +113,53 @@ pub struct K8sPodSummaryDto {
     pub phase: String,
     pub containers: Vec<String>,
 }
+
+/// Request to mint a short-lived client OpenSSH user certificate (`POST /api/v1/auth/ssh-cert`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueSshCertRequest {
+    /// Client's OpenSSH Ed25519/ECDSA public key line (e.g. `ssh-ed25519 AAAA...`).
+    pub public_key: String,
+    /// Optional certificate lifetime in seconds (clamped to `60..=86400`, default `28800` = 8h).
+    pub ttl_secs: Option<u64>,
+}
+
+/// Short-lived OpenSSH User Certificate issued for passwordless native SSH login (`tsh` parity).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueSshCertResponse {
+    pub certificate: String,
+    pub principal: String,
+    pub key_id: String,
+    pub valid_after: DateTime<Utc>,
+    pub valid_before: DateTime<Utc>,
+    pub ca_public_key: String,
+}
+
+/// Public SSO provider entry displayed on the unauthenticated login page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicSsoProviderDto {
+    pub id: Uuid,
+    pub name: String,
+    pub provider_type: String,
+    pub login_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirectorySyncUser {
+    pub username: String,
+    pub email: Option<String>,
+    pub role: Option<String>,
+    pub status: Option<String>,
+    pub oidc_subject: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirectorySyncRequest {
+    pub users: Vec<DirectorySyncUser>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirectorySyncResponse {
+    pub created: usize,
+    pub updated: usize,
+    pub disabled: usize,
+}

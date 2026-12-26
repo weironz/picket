@@ -294,3 +294,216 @@ pub async fn get_root_ca_cert(State(state): State<AppState>) -> impl IntoRespons
         pem,
     )
 }
+
+/// `POST /api/v1/auth/ssh-cert` — mint a short-lived client OpenSSH User Certificate (`tsh login` parity).
+pub async fn issue_client_ssh_cert(
+    State(state): State<AppState>,
+    VerifiedUser(principal): VerifiedUser,
+    ClientIp(client_ip): ClientIp,
+    Json(req): Json<picket_api_types::IssueSshCertRequest>,
+) -> ApiResult<Json<picket_api_types::IssueSshCertResponse>> {
+    let ttl_secs = req.ttl_secs.unwrap_or(8 * 3600).clamp(60, 86_400);
+    let issued = state
+        .ssh_ca
+        .issue_client_ssh_cert(&req.public_key, &principal.username, principal.id, ttl_secs)
+        .await?;
+
+    let valid_after = chrono::DateTime::<chrono::Utc>::from_timestamp(
+        i64::try_from(issued.valid_after_unix).unwrap_or(0),
+        0,
+    )
+    .unwrap_or_else(chrono::Utc::now);
+    let valid_before = chrono::DateTime::<chrono::Utc>::from_timestamp(
+        i64::try_from(issued.valid_before_unix).unwrap_or(0),
+        0,
+    )
+    .unwrap_or_else(chrono::Utc::now);
+
+    let _ = state
+        .repo
+        .insert_audit_event(picket_db::NewAuditEvent {
+            actor_id: Some(principal.id),
+            event_type: "auth.ssh_cert.issue",
+            target_type: "user",
+            target_id: Some(&principal.username),
+            client_ip: Some(&client_ip),
+            decision: "allow",
+            detail: serde_json::json!({
+                "key_id": issued.key_id,
+                "ttl_secs": ttl_secs,
+                "valid_before": valid_before,
+            }),
+        })
+        .await;
+
+    Ok(Json(picket_api_types::IssueSshCertResponse {
+        certificate: issued.certificate_openssh,
+        principal: issued.principal,
+        key_id: issued.key_id,
+        valid_after,
+        valid_before,
+        ca_public_key: issued.ca_public_key,
+    }))
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct SsoProviderSecretRow {
+    id: uuid::Uuid,
+    name: String,
+    issuer_url: String,
+    client_id: String,
+    dek_id: uuid::Uuid,
+    encrypted_client_secret: Vec<u8>,
+    nonce: Vec<u8>,
+    redirect_url: String,
+    default_role: String,
+    auto_provision: bool,
+    is_enabled: bool,
+}
+
+async fn load_or_build_oidc_client(
+    state: &AppState,
+    provider_id: uuid::Uuid,
+) -> Result<(picket_iam::OidcClient, String, bool, String), ApiError> {
+    let row = sqlx::query_as::<_, SsoProviderSecretRow>(
+        "SELECT id, name, issuer_url, client_id, dek_id, \
+                encrypted_client_secret, nonce, redirect_url, default_role, \
+                auto_provision, is_enabled \
+         FROM sso_providers WHERE id = $1",
+    )
+    .bind(provider_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| ApiError(AppError::Storage(format!("query sso provider failed: {e}"))))?
+    .ok_or_else(|| ApiError(AppError::NotFound("SSO provider not found".into())))?;
+
+    if !row.is_enabled {
+        return Err(ApiError(AppError::Forbidden(
+            "SSO provider is disabled".into(),
+        )));
+    }
+
+    if let Some(cached) = state.oidc_providers.get(&provider_id) {
+        return Ok((
+            cached.clone(),
+            row.default_role,
+            row.auto_provision,
+            row.name,
+        ));
+    }
+
+    let aad = format!("sso_provider:{}", row.id);
+    let secret_bytes = state
+        .vault
+        .open_bytes(
+            row.dek_id,
+            aad.as_bytes(),
+            &row.encrypted_client_secret,
+            &row.nonce,
+        )
+        .await?;
+    let client_secret = String::from_utf8(secret_bytes)
+        .map_err(|e| ApiError(AppError::Crypto(format!("invalid SSO secret UTF-8: {e}"))))?;
+
+    let cfg = picket_core::OidcConfig {
+        issuer_url: row.issuer_url,
+        client_id: row.client_id,
+        client_secret,
+        redirect_url: row.redirect_url,
+    };
+    let client = picket_iam::OidcClient::new(cfg)?;
+    state.oidc_providers.insert(provider_id, client.clone());
+    Ok((client, row.default_role, row.auto_provision, row.name))
+}
+
+/// `GET /api/v1/auth/oidc/providers` — public list of enabled enterprise SSO buttons for the Login page.
+pub async fn list_public_sso_providers(
+    State(state): State<AppState>,
+) -> ApiResult<Json<Vec<picket_api_types::PublicSsoProviderDto>>> {
+    #[derive(sqlx::FromRow)]
+    struct PublicRow {
+        id: uuid::Uuid,
+        name: String,
+        provider_type: String,
+    }
+    let rows = sqlx::query_as::<_, PublicRow>(
+        "SELECT id, name, provider_type FROM sso_providers WHERE is_enabled = TRUE ORDER BY created_at ASC",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(|e| ApiError(AppError::Storage(format!("list public sso providers failed: {e}"))))?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| picket_api_types::PublicSsoProviderDto {
+                login_url: format!("/api/v1/auth/oidc/login/{}", r.id),
+                id: r.id,
+                name: r.name,
+                provider_type: r.provider_type,
+            })
+            .collect(),
+    ))
+}
+
+/// `GET /api/v1/auth/oidc/login/{provider_id}` — initiate PKCE OIDC Authorization Code flow for a DB-configured SSO provider.
+pub async fn oidc_provider_login(
+    State(state): State<AppState>,
+    axum::extract::Path(provider_id): axum::extract::Path<uuid::Uuid>,
+) -> ApiResult<Redirect> {
+    let (client, _, _, _) = load_or_build_oidc_client(&state, provider_id).await?;
+    let url = client.begin_login().await?;
+    Ok(Redirect::temporary(&url))
+}
+
+/// `GET /api/v1/auth/oidc/callback/{provider_id}` — complete PKCE code exchange, provision/link user, and issue Picket session cookie.
+pub async fn oidc_provider_callback(
+    State(state): State<AppState>,
+    ClientIp(client_ip): ClientIp,
+    headers: HeaderMap,
+    axum::extract::Path(provider_id): axum::extract::Path<uuid::Uuid>,
+    Query(query): Query<OidcCallbackQuery>,
+) -> ApiResult<Response> {
+    let (client, default_role, auto_provision, provider_name) =
+        load_or_build_oidc_client(&state, provider_id).await?;
+    let user = client
+        .finish_login_with_options(
+            &state.repo,
+            &query.code,
+            &query.state,
+            &default_role,
+            auto_provision,
+        )
+        .await?;
+
+    let user_agent = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("oidc-provider-callback");
+    let (raw_token, _) = state
+        .iam
+        .create_web_session(user.id, true, &client_ip, user_agent)
+        .await?;
+
+    let _ = state
+        .repo
+        .insert_audit_event(picket_db::NewAuditEvent {
+            actor_id: Some(user.id),
+            event_type: "auth.oidc.login",
+            target_type: "sso_provider",
+            target_id: Some(&provider_name),
+            client_ip: Some(&client_ip),
+            decision: "allow",
+            detail: serde_json::json!({
+                "provider_id": provider_id,
+                "username": user.username,
+            }),
+        })
+        .await;
+
+    let mut resp_headers = HeaderMap::new();
+    attach_set_cookie(
+        &mut resp_headers,
+        build_session_cookie_header(&raw_token, state.cookie_secure, SESSION_MAX_AGE_SECS),
+    );
+    Ok((resp_headers, Redirect::temporary("/workspace")).into_response())
+}

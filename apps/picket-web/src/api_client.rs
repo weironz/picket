@@ -252,6 +252,10 @@ pub async fn delete_asset_group(id: Uuid) -> Result<(), ApiClientError> {
     Ok(())
 }
 
+pub async fn list_public_sso_providers() -> Result<Vec<PublicSsoProviderDto>, ApiClientError> {
+    request_json("GET", "/api/v1/auth/oidc/providers", None).await
+}
+
 pub async fn list_sso_providers() -> Result<Vec<SsoProviderDto>, ApiClientError> {
     request_json("GET", "/api/v1/sso/providers", None).await
 }

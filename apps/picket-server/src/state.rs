@@ -36,6 +36,7 @@ pub struct AppState {
     pub iam: IamService,
     pub passkeys: PasskeyService,
     pub oidc: Option<OidcClient>,
+    pub oidc_providers: Arc<dashmap::DashMap<uuid::Uuid, OidcClient>>,
     pub policy_evaluator: PolicyEvaluator,
     pub risk_matcher: CommandRiskMatcher,
     pub command_writer: AsyncCommandWriter,
@@ -91,6 +92,7 @@ impl AppState {
             Some(cfg) => Some(OidcClient::new(cfg.clone())?),
             None => None,
         };
+        let oidc_providers = Arc::new(dashmap::DashMap::new());
 
         let event_bus_trait: Arc<dyn ControlEventBus> = event_bus.clone();
         let policy_evaluator = PolicyEvaluator::new(repo.clone(), event_bus_trait.clone())?;
@@ -162,6 +164,7 @@ impl AppState {
             iam,
             passkeys,
             oidc,
+            oidc_providers,
             policy_evaluator,
             risk_matcher,
             command_writer,

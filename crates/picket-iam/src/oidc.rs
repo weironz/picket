@@ -130,6 +130,19 @@ impl OidcClient {
         code: &str,
         state: &str,
     ) -> Result<UserRow, AppError> {
+        self.finish_login_with_options(repo, code, state, "member", true)
+            .await
+    }
+
+    /// Exchange callback authorization code + PKCE verifier with explicit `default_role` and `auto_provision` policy.
+    pub async fn finish_login_with_options(
+        &self,
+        repo: &PicketRepo,
+        code: &str,
+        state: &str,
+        default_role: &str,
+        auto_provision: bool,
+    ) -> Result<UserRow, AppError> {
         let pending = {
             let mut map = self.pending_states.write().await;
             map.remove(state)
@@ -181,7 +194,39 @@ impl OidcClient {
                 .await
                 .map_err(|e| AppError::Storage(format!("failed to query OIDC user: {e}")))?
         {
+            if existing.status != "active" {
+                return Err(AppError::Forbidden("user account is disabled".into()));
+            }
             return Ok(existing);
+        }
+
+        // Link existing user by email if present.
+        if let Some(ref email) = info.email
+            && let Some(existing) =
+                sqlx::query_as::<_, UserRow>("SELECT * FROM users WHERE email = $1 LIMIT 1")
+                    .bind(email)
+                    .fetch_optional(repo.pool())
+                    .await
+                    .map_err(|e| AppError::Storage(format!("failed to query user by email: {e}")))?
+        {
+            if existing.status != "active" {
+                return Err(AppError::Forbidden("user account is disabled".into()));
+            }
+            let linked = sqlx::query_as::<_, UserRow>(
+                "UPDATE users SET oidc_subject = $1 WHERE id = $2 RETURNING *",
+            )
+            .bind(&info.sub)
+            .bind(existing.id)
+            .fetch_one(repo.pool())
+            .await
+            .map_err(|e| AppError::Storage(format!("failed to link OIDC subject: {e}")))?;
+            return Ok(linked);
+        }
+
+        if !auto_provision {
+            return Err(AppError::Forbidden(
+                "SSO user is not pre-provisioned and auto_provision is disabled".into(),
+            ));
         }
 
         let username = info
@@ -194,16 +239,22 @@ impl OidcClient {
             })
             .unwrap_or_else(|| format!("oidc_{}", &info.sub[..info.sub.len().min(12)]));
 
+        let role = match default_role {
+            "admin" | "auditor" | "member" => default_role,
+            _ => "member",
+        };
+
         let user_id = new_id_v7();
         let row = sqlx::query_as::<_, UserRow>(
             "INSERT INTO users (id, username, email, principal_type, oidc_subject, status, role) \
-             VALUES ($1, $2, $3, 'human', $4, 'active', 'member') \
+             VALUES ($1, $2, $3, 'human', $4, 'active', $5) \
              RETURNING *",
         )
         .bind(user_id)
         .bind(&username)
         .bind(&info.email)
         .bind(&info.sub)
+        .bind(role)
         .fetch_one(repo.pool())
         .await
         .map_err(|e| AppError::Storage(format!("failed to JIT-provision OIDC user: {e}")))?;

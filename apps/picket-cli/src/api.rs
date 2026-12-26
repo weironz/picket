@@ -103,6 +103,13 @@ impl PicketCliClient {
         self.get_json("/api/v1/jit/requests").await
     }
 
+    pub async fn issue_ssh_cert(
+        &self,
+        req: &picket_api_types::IssueSshCertRequest,
+    ) -> Result<picket_api_types::IssueSshCertResponse, AppError> {
+        self.post_json("/api/v1/auth/ssh-cert", req).await
+    }
+
     pub async fn fetch_kubeconfig(&self, asset_id: uuid::Uuid) -> Result<String, AppError> {
         let url = format!("{}/api/v1/k8s/{asset_id}/kubeconfig", self.server_url);
         let mut req = self.http.get(&url);

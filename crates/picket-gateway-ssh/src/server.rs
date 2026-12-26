@@ -347,6 +347,88 @@ impl server::Handler for SshClientHandler {
         }
     }
 
+    async fn auth_openssh_certificate(
+        &mut self,
+        user: &str,
+        certificate: &russh::keys::Certificate,
+    ) -> Result<Auth, Self::Error> {
+        let Ok(login) = CompoundSshLogin::parse(user) else {
+            return Ok(Auth::Reject {
+                proceed_with_methods: None,
+                partial_success: false,
+            });
+        };
+
+        if let Err(err) = self
+            .deps
+            .ssh_ca
+            .verify_client_ssh_cert(certificate, &login.picket_username)
+            .await
+        {
+            warn!(user = %user, error = %err, "native SSH client certificate rejected");
+            return Ok(Auth::Reject {
+                proceed_with_methods: None,
+                partial_success: false,
+            });
+        }
+
+        let Ok(Some(db_user)) = self
+            .deps
+            .repo
+            .find_user_by_username(&login.picket_username)
+            .await
+        else {
+            return Ok(Auth::Reject {
+                proceed_with_methods: None,
+                partial_success: false,
+            });
+        };
+        if db_user.status != "active" {
+            return Ok(Auth::Reject {
+                proceed_with_methods: None,
+                partial_success: false,
+            });
+        }
+
+        let groups = self
+            .deps
+            .repo
+            .list_user_groups_for_user(db_user.id)
+            .await
+            .unwrap_or_default();
+        let principal = AuthenticatedPrincipal {
+            session_id: new_id_v7(),
+            id: db_user.id,
+            username: db_user.username,
+            email: db_user.email,
+            principal_type: picket_iam::session::parse_principal_type(&db_user.principal_type),
+            sponsor_user_id: db_user.sponsor_user_id,
+            role: picket_iam::session::parse_user_role(&db_user.role),
+            mfa_verified: true,
+            totp_enabled: db_user.totp_enabled,
+            groups,
+        };
+
+        match self.resolve_and_authorize(&login, principal).await {
+            Ok(target) => {
+                info!(
+                    user = %user,
+                    key_id = %certificate.key_id(),
+                    "native SSH passwordless client certificate authentication succeeded"
+                );
+                self.authenticated = Some(target);
+                Ok(Auth::Accept)
+            }
+            Err(err) => {
+                warn!(user = %user, error = %err, "native SSH certificate Cedar authorization rejected");
+                Ok(Auth::Reject {
+                    proceed_with_methods: None,
+                    partial_success: false,
+                })
+            }
+        }
+    }
+
     async fn channel_open_session(
         &mut self,
         channel: Channel<Msg>,

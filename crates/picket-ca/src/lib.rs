@@ -4,7 +4,8 @@ pub mod ssh_ca;
 pub mod x509_ca;
 
 pub use ssh_ca::{
-    DEFAULT_SSH_CERT_TTL_SECS, EphemeralSshCertParams, EphemeralSshCredential, SshCaService,
+    DEFAULT_SSH_CERT_TTL_SECS, EphemeralSshCertParams, EphemeralSshCredential, IssuedClientSshCert,
+    SshCaService,
 };
 pub use x509_ca::{
     DEFAULT_AGENT_CERT_TTL_DAYS, InternalX509Ca, IssuedAgentCert, IssuedServerCert, X509CaService,

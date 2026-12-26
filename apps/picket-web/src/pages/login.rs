@@ -15,8 +15,17 @@ pub fn LoginPage() -> Element {
     let mut totp_code = use_signal(String::new);
     let mut need_mfa = use_signal(|| false);
     let mut oidc_enabled = use_signal(|| false);
+    let mut sso_providers = use_signal(Vec::<picket_api_types::PublicSsoProviderDto>::new);
     let mut error_msg = use_signal(|| Option::<String>::None);
     let mut submitting = use_signal(|| false);
+
+    use_effect(move || {
+        spawn(async move {
+            if let Ok(list) = api_client::list_public_sso_providers().await {
+                sso_providers.set(list);
+            }
+        });
+    });
 
     let on_login = move |_| {
         let u = username.read().clone();
@@ -149,6 +158,15 @@ pub fn LoginPage() -> Element {
                             class: "pk-btn",
                             style: "width: 100%; margin-top: 10px; padding: 9px;",
                             "使用企业 OIDC 单点登录"
+                        }
+                    }
+                    for sp in sso_providers.read().iter() {
+                        a {
+                            key: "{sp.id}",
+                            href: "{sp.login_url}",
+                            class: "pk-btn",
+                            style: "width: 100%; margin-top: 8px; padding: 9px; text-align: center;",
+                            "SSO 登录：{sp.name} ({sp.provider_type})"
                         }
                     }
                 } else {

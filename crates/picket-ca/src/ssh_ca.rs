@@ -180,6 +180,125 @@ impl SshCaService {
             valid_before_unix: valid_before,
         })
     }
+
+    /// Sign a short-lived client OpenSSH User Certificate for an authenticated Picket user (`tsh login` parity).
+    pub async fn issue_client_ssh_cert(
+        &self,
+        client_public_key_openssh: &str,
+        picket_username: &str,
+        user_id: Uuid,
+        ttl_secs: u64,
+    ) -> Result<IssuedClientSshCert, AppError> {
+        let parsed_pub = russh::keys::PublicKey::from_openssh(client_public_key_openssh.trim())
+            .map_err(|e| AppError::BadRequest(format!("invalid OpenSSH public key: {e}")))?;
+
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| AppError::Internal(format!("system clock error: {e}")))?
+            .as_secs();
+        let ttl = ttl_secs.clamp(60, 86_400);
+        let valid_after = now.saturating_sub(30);
+        let valid_before = now.saturating_add(ttl);
+
+        let mut nonce = vec![0u8; 32];
+        rand::fill(nonce.as_mut_slice());
+        let mut serial_bytes = [0u8; 8];
+        rand::fill(&mut serial_bytes);
+        let serial = u64::from_be_bytes(serial_bytes);
+
+        let key_id = format!("picket-client:user={picket_username}:uid={user_id}");
+        let mut builder = CertBuilder::new(
+            nonce,
+            parsed_pub.key_data().clone(),
+            valid_after,
+            valid_before,
+        )
+        .map_err(|e| AppError::Crypto(format!("failed to init client SSH cert builder: {e}")))?;
+
+        builder
+            .serial(serial)
+            .and_then(|b| b.cert_type(CertType::User))
+            .and_then(|b| b.key_id(&key_id))
+            .and_then(|b| b.valid_principal(picket_username))
+            .and_then(|b| b.extension("permit-pty", ""))
+            .and_then(|b| b.extension("permit-port-forwarding", ""))
+            .and_then(|b| b.extension("permit-agent-forwarding", ""))
+            .map_err(|e| AppError::Crypto(format!("failed to populate client SSH cert: {e}")))?;
+
+        let guard = self.keys.read().await;
+        let cert = builder
+            .sign(&guard.user_ca)
+            .map_err(|e| AppError::Crypto(format!("failed to sign client SSH cert: {e}")))?;
+        let certificate_openssh = cert
+            .to_openssh()
+            .map_err(|e| AppError::Crypto(format!("failed to encode client SSH cert: {e}")))?;
+
+        Ok(IssuedClientSshCert {
+            certificate_openssh,
+            principal: picket_username.to_owned(),
+            key_id,
+            valid_after_unix: valid_after,
+            valid_before_unix: valid_before,
+            ca_public_key: guard.user_ca_public_openssh.clone(),
+        })
+    }
+
+    /// Cryptographically verify a client OpenSSH User Certificate presented to `picket-gateway-ssh`.
+    pub async fn verify_client_ssh_cert(
+        &self,
+        cert: &Certificate,
+        expected_picket_username: &str,
+    ) -> Result<(), AppError> {
+        if cert.cert_type() != CertType::User {
+            return Err(AppError::Unauthorized(
+                "SSH certificate must be a User certificate".into(),
+            ));
+        }
+        if !cert.critical_options().is_empty() {
+            return Err(AppError::Unauthorized(
+                "unsupported critical options in client SSH certificate".into(),
+            ));
+        }
+        if !cert.key_id().starts_with("picket-client:") {
+            return Err(AppError::Unauthorized(
+                "SSH certificate was not issued as a Picket client login certificate".into(),
+            ));
+        }
+        if !cert
+            .valid_principals()
+            .iter()
+            .any(|p| p == expected_picket_username)
+        {
+            return Err(AppError::Unauthorized(format!(
+                "SSH certificate principals do not include '{expected_picket_username}'"
+            )));
+        }
+
+        let ca_fp = {
+            let guard = self.keys.read().await;
+            guard
+                .user_ca
+                .public_key()
+                .fingerprint(russh::keys::ssh_key::HashAlg::Sha256)
+        };
+        cert.validate([&ca_fp]).map_err(|e| {
+            AppError::Unauthorized(format!(
+                "client SSH certificate signature or validity window failed: {e}"
+            ))
+        })?;
+        Ok(())
+    }
+}
+
+/// Issued short-lived client OpenSSH User Certificate metadata.
+#[derive(Debug, Clone)]
+pub struct IssuedClientSshCert {
+    pub certificate_openssh: String,
+    pub principal: String,
+    pub key_id: String,
+    pub valid_after_unix: u64,
+    pub valid_before_unix: u64,
+    pub ca_public_key: String,
 }
 
 fn ca_aad(ca_type: &str) -> Vec<u8> {

@@ -566,7 +566,7 @@ pub async fn create_sso_provider(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| {
             format!(
-                "{}/api/v1/auth/oidc/callback",
+                "{}/api/v1/auth/oidc/callback/{id}",
                 state.public_url.trim_end_matches('/')
             )
         });
@@ -646,6 +646,7 @@ pub async fn delete_sso_provider(
             "SSO provider not found".into(),
         )));
     }
+    state.oidc_providers.remove(&id);
     let _ = state
         .repo
         .insert_audit_event(NewAuditEvent {
@@ -659,6 +660,123 @@ pub async fn delete_sso_provider(
         })
         .await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/sso/providers/{id}/sync` — synchronize enterprise directory users (SCIM / LDAP / Feishu / WeCom JSON payload).
+pub async fn sync_sso_directory(
+    State(state): State<AppState>,
+    AdminUser(admin): AdminUser,
+    ClientIp(client_ip): ClientIp,
+    Path(id): Path<Uuid>,
+    Json(req): Json<picket_api_types::DirectorySyncRequest>,
+) -> ApiResult<Json<picket_api_types::DirectorySyncResponse>> {
+    let provider = sqlx::query_as::<_, SsoProviderRow>(
+        "SELECT id, name, provider_type, issuer_url, client_id, redirect_url, \
+                default_role, auto_provision, is_enabled, created_at \
+         FROM sso_providers WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| ApiError(AppError::Storage(format!("query sso provider failed: {e}"))))?
+    .ok_or_else(|| ApiError(AppError::NotFound("SSO provider not found".into())))?;
+
+    let mut created = 0usize;
+    let mut updated = 0usize;
+    let mut disabled = 0usize;
+
+    for u in req.users {
+        let username = u.username.trim();
+        if username.is_empty() {
+            continue;
+        }
+        let role = match u
+            .role
+            .as_deref()
+            .unwrap_or(provider.default_role.as_str())
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "admin" => "admin",
+            "auditor" => "auditor",
+            _ => "member",
+        };
+        let status = match u
+            .status
+            .as_deref()
+            .unwrap_or("active")
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "disabled" | "suspended" | "inactive" => "disabled",
+            _ => "active",
+        };
+
+        if let Some(existing) = state.repo.find_user_by_username(username).await? {
+            sqlx::query(
+                "UPDATE users \
+                 SET email = COALESCE($1, email), \
+                     role = $2, \
+                     status = $3, \
+                     oidc_subject = COALESCE($4, oidc_subject) \
+                 WHERE id = $5",
+            )
+            .bind(u.email.as_deref())
+            .bind(role)
+            .bind(status)
+            .bind(u.oidc_subject.as_deref())
+            .bind(existing.id)
+            .execute(&state.pool)
+            .await
+            .map_err(|e| ApiError(AppError::Storage(format!("update synced user failed: {e}"))))?;
+            if status == "disabled" {
+                disabled += 1;
+            } else {
+                updated += 1;
+            }
+        } else {
+            sqlx::query(
+                "INSERT INTO users (id, username, email, principal_type, oidc_subject, status, role) \
+                 VALUES ($1, $2, $3, 'human', $4, $5, $6)",
+            )
+            .bind(new_id_v7())
+            .bind(username)
+            .bind(u.email.as_deref())
+            .bind(u.oidc_subject.as_deref())
+            .bind(status)
+            .bind(role)
+            .execute(&state.pool)
+            .await
+            .map_err(|e| ApiError(AppError::Storage(format!("insert synced user failed: {e}"))))?;
+            created += 1;
+        }
+    }
+
+    let _ = state
+        .repo
+        .insert_audit_event(NewAuditEvent {
+            actor_id: Some(admin.id),
+            event_type: "sso_provider.directory_sync",
+            target_type: "sso_provider",
+            target_id: Some(&provider.name),
+            client_ip: Some(&client_ip),
+            decision: "allow",
+            detail: serde_json::json!({
+                "provider_id": id,
+                "created": created,
+                "updated": updated,
+                "disabled": disabled,
+            }),
+        })
+        .await;
+
+    Ok(Json(picket_api_types::DirectorySyncResponse {
+        created,
+        updated,
+        disabled,
+    }))
 }
 
 fn sso_row_to_dto(r: SsoProviderRow) -> SsoProviderDto {

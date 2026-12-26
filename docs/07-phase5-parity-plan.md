@@ -35,7 +35,7 @@ flowchart TD
   - `GET /api/v1/auth/oidc/callback/{provider_id}`（使用 Vault 解密的 `client_secret` 换取 Token、解析 `id_token` / `userinfo`、自动创建或映射用户并签发 Picket 会话 Cookie）；
   - `POST /api/v1/sso/providers/{id}/sync`（支持 JSON / SCIM / 飞书 / 企微用户列表同步至 `users` 表并写入审计事件）。
 - **验收**：
-  - [ ] 集成测试 `apps/picket-server/tests/cert_ssh_and_sso_e2e.rs` 验证证书签发、免密 SSH 登录、Mock OIDC 全链路回调与目录同步。
+  - [x] 集成测试 `apps/picket-server/tests/cert_ssh_and_sso_e2e.rs` 验证证书签发、免密 SSH 登录、Mock OIDC 全链路回调与目录同步。
 
 ### Step 32：SQL AST 语义拦截（`sqlparser`）、MySQL TLS / Web SQL、透明代理脱敏与 Web K8s Pod 终端
 - **SQL AST 防绕过拦截**：

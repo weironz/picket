@@ -44,8 +44,15 @@ pub fn router() -> Router<AppState> {
         )
         .route("/auth/passkeys", get(auth::list_passkeys))
         .route("/auth/passkeys/{id}", delete(auth::delete_passkey))
+        .route("/auth/oidc/providers", get(auth::list_public_sso_providers))
         .route("/auth/oidc/login", get(auth::oidc_login))
         .route("/auth/oidc/callback", get(auth::oidc_callback))
+        .route("/auth/oidc/login/{id}", get(auth::oidc_provider_login))
+        .route(
+            "/auth/oidc/callback/{id}",
+            get(auth::oidc_provider_callback),
+        )
+        .route("/auth/ssh-cert", post(auth::issue_client_ssh_cert))
         .route("/ca/ssh-user", get(auth::get_ssh_user_ca))
         .route("/ca/root-cert", get(auth::get_root_ca_cert))
         // Users & Groups
@@ -112,6 +119,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/sso/providers/{id}",
             delete(governance::delete_sso_provider),
+        )
+        .route(
+            "/sso/providers/{id}/sync",
+            post(governance::sync_sso_directory),
         )
         // Cedar Policies, Simulator & NL-to-Cedar Drafting
         .route(

@@ -173,17 +173,30 @@ pub async fn execute(cli: PicketCli) -> Result<String, AppError> {
                 session_cookie: cookie,
             };
             saved.save(&config_path)?;
+            let mut cert_note = String::new();
+            if !resp.mfa_required
+                && let Ok(auth_client) = PicketCliClient::from_session(&saved)
+                && let Ok((key_path, valid_before)) =
+                    provision_client_ssh_cert(&auth_client, &config_path).await
+            {
+                cert_note = format!(
+                    "\nShort-lived SSH cert cached: {} (valid until {})",
+                    key_path.display(),
+                    valid_before.format("%Y-%m-%d %H:%M UTC")
+                );
+            }
             let role = resp
                 .user
                 .as_ref()
                 .map(|u| u.role.as_str())
                 .unwrap_or("member");
             Ok(format!(
-                "Logged in as '{}' (role: {}, mfa_required: {}) -> saved session to {}",
+                "Logged in as '{}' (role: {}, mfa_required: {}) -> saved session to {}{}",
                 user,
                 role,
                 resp.mfa_required,
-                config_path.display()
+                config_path.display(),
+                cert_note
             ))
         }
         PicketCommand::Whoami => {
@@ -259,11 +272,24 @@ pub async fn execute(cli: PicketCli) -> Result<String, AppError> {
             let cfg = CliSessionConfig::load(&config_path)?;
             let gw_host = extract_host(&cfg.server_url);
             let compound_user = format!("{}+{}+{}", cfg.username, asset, account);
-            let cmd_display = format!("ssh -p {gateway_port} {compound_user}@{gw_host}");
+            let (key_path, cert_path) = client_ssh_cert_paths(&config_path);
+            let has_cert = key_path.exists() && cert_path.exists();
+            let cmd_display = if has_cert {
+                format!(
+                    "ssh -i {} -p {gateway_port} {compound_user}@{gw_host}",
+                    key_path.display()
+                )
+            } else {
+                format!("ssh -p {gateway_port} {compound_user}@{gw_host}")
+            };
             if print_only {
                 return Ok(cmd_display);
             }
-            let status = Command::new("ssh")
+            let mut cmd = Command::new("ssh");
+            if has_cert {
+                cmd.arg("-i").arg(&key_path);
+            }
+            let status = cmd
                 .arg("-p")
                 .arg(gateway_port.to_string())
                 .arg(format!("{compound_user}@{gw_host}"))
@@ -546,4 +572,67 @@ pub(crate) fn extract_host(server_url: &str) -> String {
         .next()
         .unwrap_or("127.0.0.1")
         .to_owned()
+}
+
+fn client_ssh_cert_paths(config_path: &std::path::Path) -> (PathBuf, PathBuf) {
+    let dir = config_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    (dir.join("id_ed25519"), dir.join("id_ed25519-cert.pub"))
+}
+
+async fn provision_client_ssh_cert(
+    client: &PicketCliClient,
+    config_path: &std::path::Path,
+) -> Result<(PathBuf, chrono::DateTime<chrono::Utc>), AppError> {
+    let (key_path, cert_path) = client_ssh_cert_paths(config_path);
+    if let Some(parent) = key_path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| AppError::Internal(format!("failed to create key dir: {e}")))?;
+    }
+
+    let priv_key = if key_path.exists() {
+        let raw = std::fs::read_to_string(&key_path)
+            .map_err(|e| AppError::Internal(format!("failed to read SSH private key: {e}")))?;
+        russh::keys::PrivateKey::from_openssh(raw)
+            .map_err(|e| AppError::Crypto(format!("invalid cached SSH private key: {e}")))?
+    } else {
+        let mut rng = rand::rng();
+        let key = russh::keys::PrivateKey::random(&mut rng, russh::keys::Algorithm::Ed25519)
+            .map_err(|e| AppError::Crypto(format!("failed to generate Ed25519 key: {e}")))?;
+        let pem = key
+            .to_openssh(russh::keys::ssh_key::LineEnding::LF)
+            .map_err(|e| AppError::Crypto(format!("failed to encode Ed25519 key: {e}")))?;
+        std::fs::write(&key_path, pem.as_bytes())
+            .map_err(|e| AppError::Internal(format!("failed to write SSH key: {e}")))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600));
+        }
+        key
+    };
+
+    let pub_openssh = priv_key
+        .public_key()
+        .to_openssh()
+        .map_err(|e| AppError::Crypto(format!("failed to encode SSH public key: {e}")))?;
+    let issued = client
+        .issue_ssh_cert(&picket_api_types::IssueSshCertRequest {
+            public_key: pub_openssh,
+            ttl_secs: Some(8 * 3600),
+        })
+        .await?;
+
+    std::fs::write(&cert_path, format!("{}\n", issued.certificate.trim()))
+        .map_err(|e| AppError::Internal(format!("failed to write SSH cert file: {e}")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&cert_path, std::fs::Permissions::from_mode(0o600));
+    }
+
+    Ok((key_path, issued.valid_before))
 }
