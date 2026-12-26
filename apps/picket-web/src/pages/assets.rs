@@ -16,6 +16,7 @@ pub fn AssetsPage() -> Element {
     let mut assets = use_signal(Vec::<AssetDto>::new);
     let mut agents = use_signal(Vec::<AgentDto>::new);
     let mut name = use_signal(String::new);
+    let mut protocol = use_signal(|| "ssh".to_string());
     let mut host = use_signal(|| "127.0.0.1".to_string());
     let mut port = use_signal(|| "22".to_string());
     let mut auth_mode = use_signal(|| "ssh_ca".to_string());
@@ -48,8 +49,8 @@ pub fn AssetsPage() -> Element {
             div { class: "pk-page",
                 div { class: "pk-page-header",
                     div {
-                        h1 { class: "pk-page-title", "资产与 Vault 凭据库" }
-                        p { class: "pk-page-desc", "纳管 SSH 主机资产，支持 5 分钟短效 SSH CA 免密证书、Vault 信封加密代填以及反向穿透 Agent 私有网段路由。" }
+                        h1 { class: "pk-page-title", "多协议资产与 Vault 凭据库" }
+                        p { class: "pk-page-desc", "统一纳管 SSH 主机、PostgreSQL / MySQL 数据库与 Kubernetes 集群，支持 SSH CA 短效证书、Vault 信封加密代填以及反向穿透 Agent 私有网段路由。" }
                     }
                 }
 
@@ -59,14 +60,46 @@ pub fn AssetsPage() -> Element {
                         div { class: "pk-grid-2",
                             div { class: "pk-field",
                                 label { class: "pk-label", "资产名称" }
-                                input { class: "pk-input", value: "{name}", oninput: move |e| name.set(e.value()), placeholder: "prod-gpu-01" }
+                                input { class: "pk-input", value: "{name}", oninput: move |e| name.set(e.value()), placeholder: "prod-gpu-01 / prod-pg-01 / gpu-k8s" }
                             }
                             div { class: "pk-field",
-                                label { class: "pk-label", "主机地址 / IP" }
+                                label { class: "pk-label", "协议类型" }
+                                select {
+                                    class: "pk-select",
+                                    value: "{protocol}",
+                                    onchange: move |e| {
+                                        let v = e.value();
+                                        match v.as_str() {
+                                            "postgres" => {
+                                                port.set("5432".into());
+                                                auth_mode.set("vault".into());
+                                            }
+                                            "mysql" => {
+                                                port.set("3306".into());
+                                                auth_mode.set("vault".into());
+                                            }
+                                            "k8s" => {
+                                                port.set("6443".into());
+                                                auth_mode.set("vault".into());
+                                            }
+                                            _ => {
+                                                port.set("22".into());
+                                            }
+                                        }
+                                        protocol.set(v);
+                                    },
+                                    option { value: "ssh", "SSH 主机 (port 22)" }
+                                    option { value: "postgres", "PostgreSQL 数据库 (port 5432)" }
+                                    option { value: "mysql", "MySQL 数据库 (port 3306)" }
+                                    option { value: "k8s", "Kubernetes API 集群 (port 6443)" }
+                                }
+                            }
+                            div { class: "pk-field",
+                                label { class: "pk-label", "主机地址 / IP / API URL" }
                                 input { class: "pk-input pk-mono", value: "{host}", oninput: move |e| host.set(e.value()), placeholder: "10.1.30.50" }
                             }
                             div { class: "pk-field",
-                                label { class: "pk-label", "SSH 端口" }
+                                label { class: "pk-label", "目标端口" }
                                 input { class: "pk-input pk-mono", value: "{port}", oninput: move |e| port.set(e.value()) }
                             }
                             div { class: "pk-field",
@@ -77,25 +110,23 @@ pub fn AssetsPage() -> Element {
                                     option { value: "prod", "生产环境 (prod)" }
                                 }
                             }
-                        }
-                        div { class: "pk-grid-2",
                             div { class: "pk-field",
                                 label { class: "pk-label", "认证接入模式" }
                                 select { class: "pk-select", value: "{auth_mode}", onchange: move |e| auth_mode.set(e.value()),
-                                    option { value: "ssh_ca", "SSH CA 5 分钟短效证书免密（推荐）" }
-                                    option { value: "vault", "Vault 信封加密密码 / 私钥透明代填" }
+                                    option { value: "ssh_ca", "SSH CA 5 分钟短效证书免密（SSH 推荐）" }
+                                    option { value: "vault", "Vault 信封加密密码 / 私钥 / Token 透明代填" }
                                 }
                             }
-                            div { class: "pk-field",
-                                label { class: "pk-label", "网络路由方式" }
-                                select { class: "pk-select", value: "{selected_agent_id}", onchange: move |e| selected_agent_id.set(e.value()),
-                                    option { value: "", "网关直连 (Direct TCP)" }
-                                    for ag in agents.read().iter().filter(|a| !matches!(a.status, AgentStatus::Revoked)) {
-                                        {
-                                            let st = if matches!(ag.status, AgentStatus::Online) { "在线" } else { "离线" };
-                                            let label = format!("穿透代理：{} ({st})", ag.name);
-                                            rsx! { option { value: "{ag.id}", "{label}" } }
-                                        }
+                        }
+                        div { class: "pk-field",
+                            label { class: "pk-label", "网络路由方式" }
+                            select { class: "pk-select", value: "{selected_agent_id}", onchange: move |e| selected_agent_id.set(e.value()),
+                                option { value: "", "网关直连 (Direct TCP)" }
+                                for ag in agents.read().iter().filter(|a| !matches!(a.status, AgentStatus::Revoked)) {
+                                    {
+                                        let st = if matches!(ag.status, AgentStatus::Online) { "在线" } else { "离线" };
+                                        let label = format!("穿透代理：{} ({st})", ag.name);
+                                        rsx! { option { value: "{ag.id}", "{label}" } }
                                     }
                                 }
                             }
@@ -104,11 +135,23 @@ pub fn AssetsPage() -> Element {
                             class: "pk-btn pk-btn-primary",
                             onclick: move |_| {
                                 let agent_id = Uuid::parse_str(selected_agent_id.read().trim()).ok();
+                                let proto = match protocol.read().as_str() {
+                                    "postgres" => AssetProtocol::Postgres,
+                                    "mysql" => AssetProtocol::Mysql,
+                                    "k8s" => AssetProtocol::K8s,
+                                    _ => AssetProtocol::Ssh,
+                                };
+                                let default_port = match proto {
+                                    AssetProtocol::Postgres => 5432,
+                                    AssetProtocol::Mysql => 3306,
+                                    AssetProtocol::K8s => 6443,
+                                    _ => 22,
+                                };
                                 let req = CreateAssetRequest {
                                     name: name.read().clone(),
-                                    protocol: AssetProtocol::Ssh,
+                                    protocol: proto,
                                     host: host.read().clone(),
-                                    port: port.read().parse().unwrap_or(22),
+                                    port: port.read().parse().unwrap_or(default_port),
                                     auth_mode: if auth_mode.read().as_str() == "vault" { AssetAuthMode::Vault } else { AssetAuthMode::SshCa },
                                     agent_id,
                                     env: match env.read().as_str() {
@@ -124,7 +167,7 @@ pub fn AssetsPage() -> Element {
                                         Ok(created) => {
                                             name.set(String::new());
                                             selected_asset_id.set(Some(created.id));
-                                            ctx.show_info(format!("已创建资产：{}", created.name));
+                                            ctx.show_info(format!("已创建资产：{} ({})", created.name, created.protocol.as_str()));
                                             reload();
                                         }
                                         Err(e) => ctx.show_error(e.message),
@@ -136,7 +179,7 @@ pub fn AssetsPage() -> Element {
                     }
 
                     div { class: "pk-card",
-                        h3 { style: "margin-top: 0;", "绑定受管系统账号（只写不回显密文）" }
+                        h3 { style: "margin-top: 0;", "绑定受管账号 / DB 用户 / K8s SA（只写不回显）" }
                         div { class: "pk-field",
                             label { class: "pk-label", "目标资产" }
                             select {
@@ -149,22 +192,23 @@ pub fn AssetsPage() -> Element {
                                     option {
                                         value: "{a.id}",
                                         selected: *selected_asset_id.read() == Some(a.id),
-                                        "{a.name} ({a.host}:{a.port})"
+                                        "[{a.protocol.as_str()}] {a.name} ({a.host}:{a.port})"
                                     }
                                 }
                             }
                         }
                         div { class: "pk-grid-2",
                             div { class: "pk-field",
-                                label { class: "pk-label", "目标机 OS 用户名" }
+                                label { class: "pk-label", "目标账号 / DB 用户 / SA 名称" }
                                 input { class: "pk-input pk-mono", value: "{os_user}", oninput: move |e| os_user.set(e.value()) }
                             }
                             div { class: "pk-field",
                                 label { class: "pk-label", "凭据类型" }
                                 select { class: "pk-select", value: "{secret_type}", onchange: move |e| secret_type.set(e.value()),
                                     option { value: "none_ca", "SSH CA 证书免密 (none_ca)" }
-                                    option { value: "password", "托管密码 (Vault 加密)" }
+                                    option { value: "password", "托管密码 (SSH / DB 密码 Vault 加密)" }
                                     option { value: "ssh_key", "托管私钥 PEM (Vault 加密)" }
+                                    option { value: "bearer_token", "K8s ServiceAccount Token (Vault 加密)" }
                                 }
                             }
                         }
@@ -176,7 +220,7 @@ pub fn AssetsPage() -> Element {
                                     rows: 2,
                                     value: "{secret_plain}",
                                     oninput: move |e| secret_plain.set(e.value()),
-                                    placeholder: "请输入目标机密码或 OpenSSH 私钥 PEM...",
+                                    placeholder: "请输入目标密码、OpenSSH 私钥 PEM 或 Kubernetes ServiceAccount Bearer Token...",
                                 }
                             }
                         }
@@ -190,6 +234,7 @@ pub fn AssetsPage() -> Element {
                                 let st = match secret_type.read().as_str() {
                                     "password" => SecretType::Password,
                                     "ssh_key" => SecretType::SshKey,
+                                    "bearer_token" => SecretType::BearerToken,
                                     _ => SecretType::NoneCa,
                                 };
                                 let plain = secret_plain.read().clone();
@@ -219,6 +264,7 @@ pub fn AssetsPage() -> Element {
                         thead {
                             tr {
                                 th { "资产名称" }
+                                th { "协议" }
                                 th { "连接端点" }
                                 th { "环境" }
                                 th { "认证模式" }
@@ -230,9 +276,16 @@ pub fn AssetsPage() -> Element {
                             for asset in assets.read().iter() {
                                 {
                                     let aid = asset.id;
+                                    let proto_badge = match asset.protocol {
+                                        AssetProtocol::Postgres => "pk-badge pk-badge-blue",
+                                        AssetProtocol::Mysql => "pk-badge pk-badge-amber",
+                                        AssetProtocol::K8s => "pk-badge pk-badge-green",
+                                        _ => "pk-badge pk-badge-slate",
+                                    };
                                     rsx! {
                                         tr { key: "{asset.id}",
                                             td { style: "font-weight: 600;", "{asset.name}" }
+                                            td { span { class: "{proto_badge}", "{asset.protocol.as_str()}" } }
                                             td { class: "pk-mono", "{asset.host}:{asset.port}" }
                                             td { span { class: "pk-badge pk-badge-blue", "{asset.env.as_str()}" } }
                                             td { span { class: "pk-badge pk-badge-green", "{asset.auth_mode.as_str()}" } }

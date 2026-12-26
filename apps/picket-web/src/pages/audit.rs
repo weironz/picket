@@ -346,24 +346,39 @@ pub fn AuditHistoryPage() -> Element {
 pub fn AuditSessionReplayPage(id: String) -> Element {
     let mut ctx = use_context::<AppContext>();
     let mut session = use_signal(|| Option::<SessionDto>::None);
+    let mut risk_summary = use_signal(|| Option::<picket_api_types::SessionRiskSummaryDto>::None);
+    let mut analyzing = use_signal(|| false);
     let mut cast_text = use_signal(String::new);
     let mut commands = use_signal(Vec::<SessionCommandDto>::new);
     let mut loading = use_signal(|| true);
+
+    let session_uuid = Uuid::parse_str(&id).ok();
 
     use_effect(move || {
         let raw_id = id.clone();
         spawn(async move {
             loading.set(true);
             if let Ok(sid) = Uuid::parse_str(&raw_id) {
+                let mut has_rec = false;
                 if let Ok(s) = api_client::get_session(sid).await {
+                    has_rec = s.has_recording;
+                    if let Some(ref val) = s.ai_risk_summary
+                        && let Ok(parsed) = serde_json::from_value::<
+                            picket_api_types::SessionRiskSummaryDto,
+                        >(val.clone())
+                    {
+                        risk_summary.set(Some(parsed));
+                    }
                     session.set(Some(s));
                 }
                 if let Ok(c) = api_client::search_commands(None, Some(sid)).await {
                     commands.set(c.items);
                 }
-                match api_client::fetch_recording_cast(sid).await {
-                    Ok(cast) => cast_text.set(cast),
-                    Err(e) => ctx.show_error(format!("无法读取会话录像：{}", e.message)),
+                if has_rec {
+                    match api_client::fetch_recording_cast(sid).await {
+                        Ok(cast) => cast_text.set(cast),
+                        Err(e) => ctx.show_error(format!("无法读取会话录像：{}", e.message)),
+                    }
                 }
             }
             loading.set(false);
@@ -375,22 +390,122 @@ pub fn AuditSessionReplayPage(id: String) -> Element {
             div { class: "pk-page",
                 div { class: "pk-page-header",
                     div {
-                        h1 { class: "pk-page-title", "会话无损录像回放" }
+                        h1 { class: "pk-page-title", "会话审计详情、录像回放与 AI 风险研判" }
                         if let Some(s) = session.read().as_ref() {
                             p { class: "pk-page-desc pk-mono",
-                                "{s.username} -> {s.os_username}@{s.asset_name} · {s.client_ip} · {s.status.as_str()}"
+                                "{s.username} -> [{s.protocol.as_str()}] {s.os_username}@{s.asset_name} · {s.client_ip} · {s.status.as_str()}"
                             }
                         }
                     }
-                    Link { to: Route::AuditHistory {}, class: "pk-btn", "返回历史审计" }
+                    div { style: "display: flex; gap: 8px;",
+                        if let Some(sid) = session_uuid {
+                            button {
+                                class: "pk-btn pk-btn-primary",
+                                disabled: *analyzing.read(),
+                                onclick: move |_| {
+                                    analyzing.set(true);
+                                    spawn(async move {
+                                        match api_client::analyze_session_risk(sid).await {
+                                            Ok(summary) => {
+                                                ctx.show_info(format!("离线 AI 风险研判完成：风险分 {}/100 ({})", summary.risk_score, summary.risk_level));
+                                                risk_summary.set(Some(summary));
+                                            }
+                                            Err(e) => ctx.show_error(format!("AI 风险研判失败：{}", e.message)),
+                                        }
+                                        analyzing.set(false);
+                                    });
+                                },
+                                if *analyzing.read() { "正在脱敏并研判..." } else { "AI 风险研判" }
+                            }
+                        }
+                        Link { to: Route::AuditHistory {}, class: "pk-btn", "返回历史审计" }
+                    }
+                }
+
+                if let Some(rs) = risk_summary.read().as_ref() {
+                    {
+                        let (lvl_badge, lvl_label) = match rs.risk_level.as_str() {
+                            "critical" => ("pk-badge pk-badge-red", "严重高危 (Critical)"),
+                            "high" => ("pk-badge pk-badge-red", "高风险 (High)"),
+                            "medium" => ("pk-badge pk-badge-amber", "中风险 (Medium)"),
+                            _ => ("pk-badge pk-badge-green", "低风险 (Low)"),
+                        };
+                        rsx! {
+                            div { class: "pk-card", style: "margin-bottom: 18px; border-left: 3px solid var(--accent);",
+                                div { style: "display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;",
+                                    div { style: "display: flex; align-items: center; gap: 10px;",
+                                        h3 { style: "margin: 0;", "AI 离线安全风险研判报告" }
+                                        span { class: "{lvl_badge}", "评分 {rs.risk_score}/100 · {lvl_label}" }
+                                    }
+                                    span { class: "pk-mono", style: "font-size: 11px; color: var(--text-muted);",
+                                        "引擎：{rs.analyzer} · 已脱敏命令：{rs.scrubbed_command_count} 条"
+                                    }
+                                }
+                                p { style: "margin: 0 0 12px 0; font-size: 13px; line-height: 1.6;", "{rs.summary_zh}" }
+                                if !rs.findings.is_empty() {
+                                    div { style: "margin-bottom: 12px;",
+                                        div { style: "font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px;", "识别出的风险项（已自动脱敏密钥/密码）：" }
+                                        for f in rs.findings.iter() {
+                                            div { style: "padding: 8px 10px; background: rgba(255,255,255,0.03); border-radius: 6px; margin-bottom: 6px; font-size: 12px;",
+                                                div { style: "display: flex; gap: 8px; align-items: center; margin-bottom: 4px;",
+                                                    span { class: "pk-badge pk-badge-red", "{f.severity}" }
+                                                    span { class: "pk-mono", style: "color: var(--text-secondary);", "{f.category} (+{f.offset_ms}ms)" }
+                                                }
+                                                div { class: "pk-mono", style: "color: #fde68a; margin-bottom: 4px; word-break: break-all;", "{f.command_excerpt}" }
+                                                div { style: "color: var(--text-muted);", "{f.explanation_zh}" }
+                                            }
+                                        }
+                                    }
+                                }
+                                if !rs.recommended_actions.is_empty() {
+                                    div {
+                                        div { style: "font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px;", "处置建议：" }
+                                        ul { style: "margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-muted);",
+                                            for rec in rs.recommended_actions.iter() {
+                                                li { "{rec}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if *loading.read() {
-                    div { class: "pk-card", "正在校验 SHA-256 防篡改摘要并解码 Asciinema v2 录像流..." }
-                } else {
+                    div { class: "pk-card", "正在校验 SHA-256 防篡改摘要并加载审计数据..." }
+                } else if !cast_text.read().is_empty() {
                     CastPlayer {
                         cast_ndjson: cast_text.read().clone(),
                         commands: commands.read().clone(),
+                    }
+                } else {
+                    div { class: "pk-card",
+                        h3 { style: "margin-top: 0;", "协议审计操作流水（SQL / K8s API / MCP / Exec）" }
+                        if commands.read().is_empty() {
+                            p { style: "color: var(--text-muted); font-size: 13px;", "本次会话暂无命令或录像记录。" }
+                        } else {
+                            table { class: "pk-table",
+                                thead {
+                                    tr {
+                                        th { "时间偏移" }
+                                        th { "通道" }
+                                        th { "操作内容" }
+                                        th { "风控处置" }
+                                    }
+                                }
+                                tbody {
+                                    for cmd in commands.read().iter() {
+                                        tr { key: "{cmd.id}",
+                                            td { class: "pk-mono", "+{cmd.offset_ms}ms" }
+                                            td { span { class: "pk-badge pk-badge-blue", "{cmd.channel_type.as_str()}" } }
+                                            td { class: "pk-mono", "{cmd.command_text}" }
+                                            td { span { class: if cmd.risk_action == "block" { "pk-badge pk-badge-red" } else { "pk-badge pk-badge-slate" }, "{cmd.risk_action}" } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

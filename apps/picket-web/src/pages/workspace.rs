@@ -132,6 +132,14 @@ pub fn WorkspacePage() -> Element {
                                             "staging" => ("pk-badge pk-badge-amber", "预发"),
                                             _ => ("pk-badge pk-badge-green", "开发"),
                                         };
+                                        let proto = asset.protocol;
+                                        let proto_label = proto.as_str();
+                                        let current_user = ctx
+                                            .current_user
+                                            .read()
+                                            .as_ref()
+                                            .map(|u| u.username.clone())
+                                            .unwrap_or_else(|| "admin".to_string());
                                         let auth_label = if asset.auth_mode.as_str() == "ssh_ca" {
                                             "SSH CA 免密"
                                         } else {
@@ -141,23 +149,83 @@ pub fn WorkspacePage() -> Element {
                                             div { key: "{asset.id}", class: "pk-asset-item",
                                                 div { style: "display: flex; align-items: center; justify-content: space-between; gap: 6px;",
                                                     span { style: "font-weight: 600; font-size: 13px;", "{asset.name}" }
-                                                    span { class: "{env_badge}", "{env_label}" }
+                                                    div { style: "display: flex; gap: 4px;",
+                                                        span { class: "pk-badge pk-badge-blue", "{proto_label}" }
+                                                        span { class: "{env_badge}", "{env_label}" }
+                                                    }
                                                 }
                                                 div { class: "pk-mono", style: "font-size: 11px; color: var(--text-muted); margin-top: 2px;",
                                                     "{asset.host}:{asset.port} · {auth_label}"
                                                 }
                                                 div { style: "display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px;",
-                                                    for acc in asset.accounts.iter() {
+                                                    if proto == picket_api_types::AssetProtocol::K8s {
                                                         {
-                                                            let a_clone = asset.clone();
-                                                            let acc_id = acc.id;
-                                                            let os_u = acc.os_username.clone();
+                                                            let aid = asset.id;
+                                                            let aname = asset.name.clone();
                                                             rsx! {
                                                                 button {
-                                                                    key: "{acc.id}",
-                                                                    class: "pk-btn pk-btn-sm",
-                                                                    onclick: move |_| open_terminal_tab(a_clone.clone(), acc_id, os_u.clone()),
-                                                                    "连接 {acc.os_username}"
+                                                                    class: "pk-btn pk-btn-primary pk-btn-sm",
+                                                                    onclick: move |_| {
+                                                                        let aname = aname.clone();
+                                                                        spawn(async move {
+                                                                            match api_client::fetch_kubeconfig(aid).await {
+                                                                                Ok(yaml) => {
+                                                                                    api_client::copy_to_clipboard(&yaml).await;
+                                                                                    ctx.show_info(format!("已复制 {aname} 零信任 kubeconfig 到剪贴板（保存为 kubeconfig.yaml 后即可 kubectl --kubeconfig=kubeconfig.yaml）"));
+                                                                                }
+                                                                                Err(e) => ctx.show_error(format!("导出 kubeconfig 失败：{}", e.message)),
+                                                                            }
+                                                                        });
+                                                                    },
+                                                                    "复制 kubeconfig"
+                                                                }
+                                                            }
+                                                        }
+                                                    } else if proto == picket_api_types::AssetProtocol::Postgres || proto == picket_api_types::AssetProtocol::Mysql {
+                                                        for acc in asset.accounts.iter() {
+                                                            {
+                                                                let aname = asset.name.clone();
+                                                                let db_u = acc.os_username.clone();
+                                                                let u_name = current_user.clone();
+                                                                let is_pg = proto == picket_api_types::AssetProtocol::Postgres;
+                                                                let btn_label = if is_pg {
+                                                                    format!("复制 psql ({db_u})")
+                                                                } else {
+                                                                    format!("复制 mysql ({db_u})")
+                                                                };
+                                                                rsx! {
+                                                                    button {
+                                                                        key: "{acc.id}",
+                                                                        class: "pk-btn pk-btn-sm",
+                                                                        onclick: move |_| {
+                                                                            let cmd = if is_pg {
+                                                                                format!("psql \"host=<GATEWAY_HOST> port=5433 user={u_name}#{aname}#{db_u} dbname={db_u} sslmode=disable\"")
+                                                                            } else {
+                                                                                format!("mysql -h <GATEWAY_HOST> -P 3307 -u \"{u_name}#{aname}#{db_u}\" -p --enable-cleartext-plugin")
+                                                                            };
+                                                                            spawn(async move {
+                                                                                api_client::copy_to_clipboard(&cmd).await;
+                                                                                ctx.show_info(format!("已复制零信任数据库代理命令：{cmd}"));
+                                                                            });
+                                                                        },
+                                                                        "{btn_label}"
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        for acc in asset.accounts.iter() {
+                                                            {
+                                                                let a_clone = asset.clone();
+                                                                let acc_id = acc.id;
+                                                                let os_u = acc.os_username.clone();
+                                                                rsx! {
+                                                                    button {
+                                                                        key: "{acc.id}",
+                                                                        class: "pk-btn pk-btn-sm",
+                                                                        onclick: move |_| open_terminal_tab(a_clone.clone(), acc_id, os_u.clone()),
+                                                                        "连接 {acc.os_username}"
+                                                                    }
                                                                 }
                                                             }
                                                         }

@@ -103,6 +103,29 @@ impl PicketCliClient {
         self.get_json("/api/v1/jit/requests").await
     }
 
+    pub async fn fetch_kubeconfig(&self, asset_id: uuid::Uuid) -> Result<String, AppError> {
+        let url = format!("{}/api/v1/k8s/{asset_id}/kubeconfig", self.server_url);
+        let mut req = self.http.get(&url);
+        if let Some(ref cookie) = self.session_cookie {
+            req = req.header("cookie", cookie);
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| AppError::Protocol(format!("GET {url} failed: {e}")))?;
+        let status = resp.status();
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| AppError::Protocol(format!("read kubeconfig failed: {e}")))?;
+        if !status.is_success() {
+            return Err(AppError::Protocol(format!(
+                "GET /api/v1/k8s/{asset_id}/kubeconfig -> {status}: {text}"
+            )));
+        }
+        Ok(text)
+    }
+
     async fn get_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, AppError> {
         let url = format!("{}{path}", self.server_url);
         let mut req = self.http.get(&url);

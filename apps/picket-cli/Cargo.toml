@@ -16,8 +16,10 @@ workspace = true
 [dependencies]
 chrono.workspace = true
 clap.workspace = true
+crossterm = "0.28"
 picket-api-types.workspace = true
 picket-core.workspace = true
+ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod config;
+pub mod tui;
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -9,17 +10,18 @@ use std::process::Command;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
-use picket_api_types::{AccessRequestStatus, CreateAccessRequestPayload};
+use picket_api_types::{AccessRequestStatus, AssetProtocol, CreateAccessRequestPayload};
 use picket_core::AppError;
 
 use crate::api::PicketCliClient;
 use crate::config::CliSessionConfig;
+use crate::tui::{TuiLaunchAction, run_workstation_tui};
 
 #[derive(Debug, Parser)]
 #[command(
     name = "picket",
     version,
-    about = "Picket Zero-Trust PAM CLI (login / ls / ssh / request / agents)"
+    about = "Picket Zero-Trust PAM CLI & Workstation (login / ls / ssh / db / kubeconfig / ui / request / agents)"
 )]
 pub struct PicketCli {
     /// Path to CLI session config file (defaults to ~/.config/picket/session.json)
@@ -111,6 +113,41 @@ pub enum PicketCommand {
 
     /// List enrolled reverse-tunnel Edge Agents and their online status.
     Agents,
+
+    /// Connect to a managed PostgreSQL or MySQL database via Picket's transparent SQL proxy (:5433 / :3307).
+    Db {
+        /// Target database asset name
+        asset: String,
+
+        /// Target database account username (defaults to first configured account)
+        #[arg(short = 'l', long)]
+        account: Option<String>,
+
+        /// Optional database name (defaults to account username)
+        #[arg(short = 'd', long)]
+        database: Option<String>,
+
+        /// Override Picket DB proxy port (defaults to 5433 for postgres, 3307 for mysql)
+        #[arg(long)]
+        gateway_port: Option<u16>,
+
+        /// Print the psql/mysql command without executing it
+        #[arg(long)]
+        print_only: bool,
+    },
+
+    /// Export a ready-to-use Zero-Trust kubeconfig YAML for a managed Kubernetes cluster asset.
+    Kubeconfig {
+        /// Target Kubernetes asset name
+        asset: String,
+
+        /// Write kubeconfig YAML to a file (0600 on Unix) instead of stdout
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+
+    /// Launch the interactive full-screen Zero-Trust Terminal Workstation (`ratatui`).
+    Ui,
 }
 
 /// Execute a parsed CLI command and return formatted output text (for clean CLI & test assertions).
@@ -175,8 +212,8 @@ pub async fn execute(cli: PicketCli) -> Result<String, AppError> {
             let filter_lc = filter.as_deref().map(str::to_lowercase);
 
             let mut out = format!(
-                "{:<24} {:<8} {:<8} {:<16} {:<22} {}\n",
-                "NAME", "ENV", "AUTH", "ROUTING", "ENDPOINT", "ACCOUNTS"
+                "{:<24} {:<9} {:<8} {:<8} {:<16} {:<22} {}\n",
+                "NAME", "PROTO", "ENV", "AUTH", "ROUTING", "ENDPOINT", "ACCOUNTS"
             );
             for a in assets {
                 if let Some(ref e) = env_lc
@@ -201,8 +238,9 @@ pub async fn execute(cli: PicketCli) -> Result<String, AppError> {
                     .collect::<Vec<_>>()
                     .join(",");
                 out.push_str(&format!(
-                    "{:<24} {:<8} {:<8} {:<16} {:<22} {}\n",
+                    "{:<24} {:<9} {:<8} {:<8} {:<16} {:<22} {}\n",
                     a.name,
+                    a.protocol.as_str(),
                     a.env.as_str(),
                     a.auth_mode.as_str(),
                     routing,
@@ -322,6 +360,167 @@ pub async fn execute(cli: PicketCli) -> Result<String, AppError> {
             }
             Ok(out)
         }
+        PicketCommand::Db {
+            asset,
+            account,
+            database,
+            gateway_port,
+            print_only,
+        } => {
+            let cfg = CliSessionConfig::load(&config_path)?;
+            let client = PicketCliClient::from_session(&cfg)?;
+            let assets = client.list_assets().await?;
+            let target = assets
+                .into_iter()
+                .find(|a| a.name == asset)
+                .ok_or_else(|| AppError::NotFound(format!("database asset '{asset}' not found")))?;
+
+            let db_user = account
+                .or_else(|| target.accounts.first().map(|a| a.os_username.clone()))
+                .ok_or_else(|| {
+                    AppError::BadRequest(format!(
+                        "no database account configured on asset '{asset}'; specify `-l <db_user>`"
+                    ))
+                })?;
+            let gw_host = extract_host(&cfg.server_url);
+            let compound_user = format!("{}#{}#{}", cfg.username, target.name, db_user);
+
+            match target.protocol {
+                AssetProtocol::Postgres => {
+                    let port = gateway_port.unwrap_or(5433);
+                    let dbname = database.unwrap_or_else(|| db_user.clone());
+                    let conninfo = format!(
+                        "host={gw_host} port={port} user={compound_user} dbname={dbname} sslmode=disable"
+                    );
+                    let display = format!("psql \"{conninfo}\"");
+                    if print_only {
+                        return Ok(display);
+                    }
+                    let status = Command::new("psql")
+                        .arg(conninfo)
+                        .status()
+                        .map_err(|e| AppError::Internal(format!("failed to spawn psql: {e}")))?;
+                    if !status.success() {
+                        return Err(AppError::Protocol(format!("psql exited with {status}")));
+                    }
+                    Ok(String::new())
+                }
+                AssetProtocol::Mysql => {
+                    let port = gateway_port.unwrap_or(3307);
+                    let display = format!(
+                        "mysql -h {gw_host} -P {port} -u '{compound_user}' -p --enable-cleartext-plugin"
+                    );
+                    if print_only {
+                        return Ok(display);
+                    }
+                    let status = Command::new("mysql")
+                        .args([
+                            "-h",
+                            &gw_host,
+                            "-P",
+                            &port.to_string(),
+                            "-u",
+                            &compound_user,
+                            "-p",
+                            "--enable-cleartext-plugin",
+                        ])
+                        .status()
+                        .map_err(|e| AppError::Internal(format!("failed to spawn mysql: {e}")))?;
+                    if !status.success() {
+                        return Err(AppError::Protocol(format!("mysql exited with {status}")));
+                    }
+                    Ok(String::new())
+                }
+                other => Err(AppError::BadRequest(format!(
+                    "asset '{}' is protocol '{}', expected postgres or mysql",
+                    target.name,
+                    other.as_str()
+                ))),
+            }
+        }
+        PicketCommand::Kubeconfig { asset, output } => {
+            let cfg = CliSessionConfig::load(&config_path)?;
+            let client = PicketCliClient::from_session(&cfg)?;
+            let assets = client.list_assets().await?;
+            let target = assets
+                .into_iter()
+                .find(|a| a.name == asset && a.protocol == AssetProtocol::K8s)
+                .ok_or_else(|| {
+                    AppError::NotFound(format!("Kubernetes asset '{asset}' not found"))
+                })?;
+
+            let yaml = client.fetch_kubeconfig(target.id).await?;
+            if let Some(path) = output {
+                if let Some(parent) = path.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        AppError::Storage(format!("failed to create directory: {e}"))
+                    })?;
+                }
+                std::fs::write(&path, &yaml).map_err(|e| {
+                    AppError::Storage(format!(
+                        "failed to write kubeconfig to {}: {e}",
+                        path.display()
+                    ))
+                })?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                }
+                Ok(format!(
+                    "Wrote Zero-Trust kubeconfig for '{}' to {}\nRun: kubectl --kubeconfig={} get pods",
+                    target.name,
+                    path.display(),
+                    path.display()
+                ))
+            } else {
+                Ok(yaml)
+            }
+        }
+        PicketCommand::Ui => {
+            let cfg = CliSessionConfig::load(&config_path)?;
+            let client = PicketCliClient::from_session(&cfg)?;
+            match run_workstation_tui(&cfg, &client).await? {
+                None => Ok(String::new()),
+                Some(TuiLaunchAction::Ssh { asset, account }) => {
+                    Box::pin(execute(PicketCli {
+                        config: Some(config_path),
+                        command: PicketCommand::Ssh {
+                            asset,
+                            account,
+                            gateway_port: 2222,
+                            print_only: false,
+                        },
+                    }))
+                    .await
+                }
+                Some(TuiLaunchAction::Db { asset, account }) => {
+                    Box::pin(execute(PicketCli {
+                        config: Some(config_path),
+                        command: PicketCommand::Db {
+                            asset,
+                            account: Some(account),
+                            database: None,
+                            gateway_port: None,
+                            print_only: false,
+                        },
+                    }))
+                    .await
+                }
+                Some(TuiLaunchAction::Kubeconfig { asset }) => {
+                    Box::pin(execute(PicketCli {
+                        config: Some(config_path),
+                        command: PicketCommand::Kubeconfig {
+                            asset,
+                            output: None,
+                        },
+                    }))
+                    .await
+                }
+            }
+        }
     }
 }
 
@@ -335,7 +534,7 @@ fn prompt_line(prompt: &str) -> Result<String, AppError> {
     Ok(line.trim_end_matches(&['\r', '\n'][..]).to_owned())
 }
 
-fn extract_host(server_url: &str) -> String {
+pub(crate) fn extract_host(server_url: &str) -> String {
     let rest = server_url
         .trim()
         .split_once("://")

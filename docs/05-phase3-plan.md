@@ -71,7 +71,7 @@ flowchart TD
 - **零信任桌面/终端工作台（`picket-cli` 升级）**：
   - 新增 `picket kubeconfig <asset>`、`picket db <asset>` 与纯 Rust `ratatui` 交互式全屏工作台 `picket ui`（资产树检索、Agent 状态、JIT 工单状态、回车一键发起 SSH/DB 连接，零 C 依赖跨 macOS/Linux/Windows 运行）。
 - **验收**：
-  - [ ] `just check` + `just build-web` 全绿。
+  - [x] `just check` + `just build-web` 全绿。
 
 ### Step 24：`v0.3.0` 发版与 `10.1.30.49` 实网反向穿透试跑（M12）
 - 升级 `10.1.30.49:~/data/picket/` 到 `v0.3.0`（暴露 `:8888` Web、`:2222` SSH、`:5433` PostgreSQL 透明代理、`:3307` MySQL 透明代理）；

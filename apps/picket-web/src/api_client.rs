@@ -6,10 +6,10 @@ use picket_api_types::{
     CreateMcpTokenRequest, CreateMcpTokenResponse, CreateTicketRequest, CreateTicketResponse,
     CreateUserRequest, CreateWebhookChannelRequest, DecideAccessRequestPayload, DraftPolicyRequest,
     DraftPolicyResponse, LoginRequest, LoginResponse, McpApprovalDto, McpTokenDto, PageResponse,
-    PasskeyCredentialDto, PolicyDto, SessionCommandDto, SessionDto, SftpEntryDto,
-    SimulatePolicyRequest, SimulatePolicyResponse, SshCaPublicKeyResponse, TerminateSessionRequest,
-    TotpSetupResponse, UpdateGroupMembersRequest, UpsertPolicyRequest, UserDto, UserGroupDto,
-    VerifyTotpRequest, WebhookChannelDto,
+    PasskeyCredentialDto, PolicyDto, SessionCommandDto, SessionDto, SessionRiskSummaryDto,
+    SftpEntryDto, SimulatePolicyRequest, SimulatePolicyResponse, SshCaPublicKeyResponse,
+    TerminateSessionRequest, TotpSetupResponse, UpdateGroupMembersRequest, UpsertPolicyRequest,
+    UserDto, UserGroupDto, VerifyTotpRequest, WebhookChannelDto,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -332,6 +332,21 @@ pub async fn fetch_recording_cast(session_id: Uuid) -> Result<String, ApiClientE
         &format!("/api/v1/audit/recordings/{session_id}/stream"),
     )
     .await
+}
+
+pub async fn analyze_session_risk(
+    session_id: Uuid,
+) -> Result<SessionRiskSummaryDto, ApiClientError> {
+    request_json(
+        "POST",
+        &format!("/api/v1/audit/sessions/{session_id}/analyze"),
+        None,
+    )
+    .await
+}
+
+pub async fn fetch_kubeconfig(asset_id: Uuid) -> Result<String, ApiClientError> {
+    request_text("GET", &format!("/api/v1/k8s/{asset_id}/kubeconfig")).await
 }
 
 // === Streaming Web SFTP ===
