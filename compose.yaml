@@ -1,0 +1,86 @@
+# Picket Production One-Click Deployment Stack (Zero-Redis Architecture)
+# Usage:
+#   cp .env.example .env   # Fill in strong POSTGRES_PASSWORD and 64-hex PICKET_MASTER_KEY
+#   just prod-up           # Or: docker compose up -d --build
+
+name: picket
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-picket}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be configured in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-picket}
+    volumes:
+      - picket_pgdata:/var/lib/postgresql/data
+    networks:
+      - picket-internal
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-picket} -d $${POSTGRES_DB:-picket}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  picket-server:
+    image: ${PICKET_IMAGE:-ghcr.io/weironz/picket:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-picket}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-picket}
+      PICKET_MASTER_KEY: ${PICKET_MASTER_KEY:?PICKET_MASTER_KEY (64-char hex) must be configured in .env}
+      PICKET_PUBLIC_URL: ${PICKET_PUBLIC_URL:-https://localhost:8443}
+      PICKET_ROLE: ${PICKET_ROLE:-all}
+      PICKET_HTTP_BIND: "0.0.0.0:8443"
+      PICKET_SSH_BIND: "0.0.0.0:2222"
+      PICKET_STORAGE_BACKEND: ${PICKET_STORAGE_BACKEND:-local}
+      PICKET_LOCAL_RECORDING_DIR: "/var/lib/picket/recordings"
+      PICKET_S3_ENDPOINT: ${PICKET_S3_ENDPOINT:-}
+      PICKET_S3_REGION: ${PICKET_S3_REGION:-us-east-1}
+      PICKET_S3_BUCKET: ${PICKET_S3_BUCKET:-}
+      PICKET_S3_ACCESS_KEY: ${PICKET_S3_ACCESS_KEY:-}
+      PICKET_S3_SECRET_KEY: ${PICKET_S3_SECRET_KEY:-}
+      PICKET_INIT_ADMIN_USER: ${PICKET_INIT_ADMIN_USER:-admin}
+      PICKET_INIT_ADMIN_PASSWORD: ${PICKET_INIT_ADMIN_PASSWORD:-}
+      RUST_LOG: ${RUST_LOG:-info,picket=info}
+    ports:
+      - "${PICKET_HTTPS_PORT:-443}:8443/tcp"
+      - "${PICKET_HTTPS_PORT:-443}:8443/udp"
+      - "${PICKET_SSH_PORT:-2222}:2222/tcp"
+    volumes:
+      - picket_data:/var/lib/picket
+    networks:
+      - picket-internal
+      - picket-egress
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/picket-server", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+networks:
+  # PostgreSQL is strictly isolated inside picket-internal with no host port exposure
+  picket-internal:
+    driver: bridge
+    internal: true
+  # Allows picket-server to accept client traffic and reach target assets / OIDC providers
+  picket-egress:
+    driver: bridge
+
+volumes:
+  picket_pgdata:
+  picket_data:

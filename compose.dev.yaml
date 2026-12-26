@@ -1,0 +1,109 @@
+# Picket Development & Integration Test Stack
+# Usage:
+#   just dev-up        -> Start PostgreSQL 16 + MinIO (S3) + OpenSSH Test Target
+#   just dev-up-full   -> Also build and run picket-server inside Docker Compose
+
+name: picket-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-picket}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-picket_dev_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-picket}
+    ports:
+      - "${PICKET_DEV_PG_PORT:-5432}:5432"
+    volumes:
+      - picket_dev_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-picket} -d $${POSTGRES_DB:-picket}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${PICKET_S3_ACCESS_KEY:-picket_minio}
+      MINIO_ROOT_PASSWORD: ${PICKET_S3_SECRET_KEY:-picket_minio_secret}
+    ports:
+      - "${PICKET_DEV_S3_PORT:-9000}:9000"
+      - "${PICKET_DEV_S3_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - picket_dev_minio:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $${PICKET_S3_ACCESS_KEY:-picket_minio} $${PICKET_S3_SECRET_KEY:-picket_minio_secret} &&
+      mc mb --ignore-existing local/$${PICKET_S3_BUCKET:-picket-recordings} &&
+      exit 0
+      "
+
+  # Built-in OpenSSH test target host for E2E verification of both:
+  # 1) Vault password autofill (user: ops / pass: picket_target_pass)
+  # 2) Zero-Trust SSH CA short-lived certificates (via mounted /etc/ssh/ca/picket_user_ca.pub)
+  target-ssh:
+    image: lscr.io/linuxserver/openssh-server:latest
+    restart: unless-stopped
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: "UTC"
+      USER_NAME: "ops"
+      USER_PASSWORD: ${PICKET_TEST_TARGET_PASSWORD:-picket_target_pass}
+      PASSWORD_ACCESS: "true"
+      SUDO_ACCESS: "false"
+    ports:
+      - "${PICKET_DEV_TARGET_SSH_PORT:-2223}:2222"
+    volumes:
+      - ./.dev-data/ca:/etc/ssh/picket-ca:ro
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 2222 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  picket-server:
+    profiles: ["fullstack"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-picket}:${POSTGRES_PASSWORD:-picket_dev_secret}@postgres:5432/${POSTGRES_DB:-picket}
+      PICKET_MASTER_KEY: ${PICKET_MASTER_KEY:?Set PICKET_MASTER_KEY in .env}
+      PICKET_HTTP_BIND: "0.0.0.0:8443"
+      PICKET_SSH_BIND: "0.0.0.0:2222"
+      PICKET_STORAGE_BACKEND: "s3"
+      PICKET_S3_ENDPOINT: "http://minio:9000"
+      PICKET_S3_BUCKET: ${PICKET_S3_BUCKET:-picket-recordings}
+      PICKET_S3_ACCESS_KEY: ${PICKET_S3_ACCESS_KEY:-picket_minio}
+      PICKET_S3_SECRET_KEY: ${PICKET_S3_SECRET_KEY:-picket_minio_secret}
+      RUST_LOG: ${RUST_LOG:-info,picket=debug}
+    ports:
+      - "${PICKET_HTTPS_PORT:-8443}:8443/tcp"
+      - "${PICKET_HTTPS_PORT:-8443}:8443/udp"
+      - "${PICKET_SSH_PORT:-2222}:2222/tcp"
+
+volumes:
+  picket_dev_pgdata:
+  picket_dev_minio:

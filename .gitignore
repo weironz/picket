@@ -1,0 +1,18 @@
+# Rust / Cargo build outputs
+/target/
+**/dist/
+dist/
+
+# Local secrets & runtime development data (NEVER commit!)
+.env
+.env.*
+!.env.example
+.dev-data/
+*.pem
+*.key
+
+# Editor & OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
