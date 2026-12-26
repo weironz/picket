@@ -1,16 +1,5 @@
 use dioxus::document;
-use picket_api_types::{
-    AccessRequestDto, AgentDto, AssetAccountDto, AssetDto, AuditEventDto, CommandRuleDto,
-    CreateAccessRequestPayload, CreateAgentTokenRequest, CreateAgentTokenResponse,
-    CreateAssetAccountRequest, CreateAssetRequest, CreateCommandRuleRequest, CreateGroupRequest,
-    CreateMcpTokenRequest, CreateMcpTokenResponse, CreateTicketRequest, CreateTicketResponse,
-    CreateUserRequest, CreateWebhookChannelRequest, DecideAccessRequestPayload, DraftPolicyRequest,
-    DraftPolicyResponse, LoginRequest, LoginResponse, McpApprovalDto, McpTokenDto, PageResponse,
-    PasskeyCredentialDto, PolicyDto, SessionCommandDto, SessionDto, SessionRiskSummaryDto,
-    SftpEntryDto, SimulatePolicyRequest, SimulatePolicyResponse, SshCaPublicKeyResponse,
-    TerminateSessionRequest, TotpSetupResponse, UpdateGroupMembersRequest, UpsertPolicyRequest,
-    UserDto, UserGroupDto, VerifyTotpRequest, WebhookChannelDto,
-};
+use picket_api_types::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
@@ -225,6 +214,68 @@ pub async fn delete_asset_account(
         "DELETE",
         &format!("/api/v1/assets/{asset_id}/accounts/{account_id}"),
         None,
+    )
+    .await
+}
+
+pub async fn rotate_account_secret(
+    asset_id: Uuid,
+    account_id: Uuid,
+    req: &RotateAccountSecretRequest,
+) -> Result<RotateAccountSecretResponse, ApiClientError> {
+    request_json(
+        "POST",
+        &format!("/api/v1/assets/{asset_id}/accounts/{account_id}/rotate"),
+        to_val(req),
+    )
+    .await
+}
+
+pub async fn bulk_import_assets(
+    req: &BulkImportAssetsRequest,
+) -> Result<BulkImportAssetsResponse, ApiClientError> {
+    request_json("POST", "/api/v1/assets/import", to_val(req)).await
+}
+
+pub async fn list_asset_groups() -> Result<Vec<AssetGroupDto>, ApiClientError> {
+    request_json("GET", "/api/v1/asset-groups", None).await
+}
+
+pub async fn create_asset_group(
+    req: &CreateAssetGroupRequest,
+) -> Result<AssetGroupDto, ApiClientError> {
+    request_json("POST", "/api/v1/asset-groups", to_val(req)).await
+}
+
+pub async fn delete_asset_group(id: Uuid) -> Result<(), ApiClientError> {
+    let _ = request_text("DELETE", &format!("/api/v1/asset-groups/{id}")).await?;
+    Ok(())
+}
+
+pub async fn list_sso_providers() -> Result<Vec<SsoProviderDto>, ApiClientError> {
+    request_json("GET", "/api/v1/sso/providers", None).await
+}
+
+pub async fn create_sso_provider(
+    req: &CreateSsoProviderRequest,
+) -> Result<SsoProviderDto, ApiClientError> {
+    request_json("POST", "/api/v1/sso/providers", to_val(req)).await
+}
+
+pub async fn delete_sso_provider(id: Uuid) -> Result<(), ApiClientError> {
+    let _ = request_text("DELETE", &format!("/api/v1/sso/providers/{id}")).await?;
+    Ok(())
+}
+
+pub async fn execute_web_sql(
+    asset_id: Uuid,
+    account_id: Uuid,
+    req: &WebSqlQueryRequest,
+) -> Result<WebSqlQueryResponse, ApiClientError> {
+    request_json(
+        "POST",
+        &format!("/api/v1/db/{asset_id}/{account_id}/query"),
+        to_val(req),
     )
     .await
 }

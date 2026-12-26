@@ -5,5 +5,8 @@ pub mod audit;
 pub mod login;
 pub mod mcp;
 pub mod policies;
+pub mod rdp_desktop;
+pub mod sql_workbench;
+pub mod sso;
 pub mod users;
 pub mod workspace;

@@ -181,7 +181,29 @@ pub fn WorkspacePage() -> Element {
                                                                 }
                                                             }
                                                         }
+                                                    } else if proto == picket_api_types::AssetProtocol::Rdp {
+                                                        for acc in asset.accounts.iter() {
+                                                            {
+                                                                let aid = asset.id.to_string();
+                                                                let acc_id = acc.id.to_string();
+                                                                rsx! {
+                                                                    Link {
+                                                                        key: "{acc.id}",
+                                                                        to: crate::router::Route::RdpDesktop { asset_id: aid, account_id: acc_id },
+                                                                        class: "pk-btn pk-btn-primary pk-btn-sm",
+                                                                        "远程桌面 ({acc.os_username})"
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
                                                     } else if proto == picket_api_types::AssetProtocol::Postgres || proto == picket_api_types::AssetProtocol::Mysql {
+                                                        if proto == picket_api_types::AssetProtocol::Postgres {
+                                                            Link {
+                                                                to: crate::router::Route::SqlWorkbench {},
+                                                                class: "pk-btn pk-btn-primary pk-btn-sm",
+                                                                "Web SQL"
+                                                            }
+                                                        }
                                                         for acc in asset.accounts.iter() {
                                                             {
                                                                 let aname = asset.name.clone();
@@ -199,13 +221,13 @@ pub fn WorkspacePage() -> Element {
                                                                         class: "pk-btn pk-btn-sm",
                                                                         onclick: move |_| {
                                                                             let cmd = if is_pg {
-                                                                                format!("psql \"host=<GATEWAY_HOST> port=5433 user={u_name}#{aname}#{db_u} dbname={db_u} sslmode=disable\"")
+                                                                                format!("psql \"host=<GATEWAY_HOST> port=5433 user={u_name}+{aname}+{db_u} dbname={db_u} sslmode=prefer\"")
                                                                             } else {
-                                                                                format!("mysql -h <GATEWAY_HOST> -P 3307 -u \"{u_name}#{aname}#{db_u}\" -p --enable-cleartext-plugin")
+                                                                                format!("mysql -h <GATEWAY_HOST> -P 3307 -u {u_name}+{aname}+{db_u} -p --enable-cleartext-plugin")
                                                                             };
                                                                             spawn(async move {
                                                                                 api_client::copy_to_clipboard(&cmd).await;
-                                                                                ctx.show_info(format!("已复制零信任数据库代理命令：{cmd}"));
+                                                                                ctx.show_info(format!("已复制跨平台零信任数据库代理命令：{cmd}"));
                                                                             });
                                                                         },
                                                                         "{btn_label}"

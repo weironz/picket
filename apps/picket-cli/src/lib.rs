@@ -258,8 +258,8 @@ pub async fn execute(cli: PicketCli) -> Result<String, AppError> {
         } => {
             let cfg = CliSessionConfig::load(&config_path)?;
             let gw_host = extract_host(&cfg.server_url);
-            let compound_user = format!("{}#{}#{}", cfg.username, asset, account);
-            let cmd_display = format!("ssh -p {gateway_port} '{compound_user}@{gw_host}'");
+            let compound_user = format!("{}+{}+{}", cfg.username, asset, account);
+            let cmd_display = format!("ssh -p {gateway_port} {compound_user}@{gw_host}");
             if print_only {
                 return Ok(cmd_display);
             }
@@ -383,14 +383,14 @@ pub async fn execute(cli: PicketCli) -> Result<String, AppError> {
                     ))
                 })?;
             let gw_host = extract_host(&cfg.server_url);
-            let compound_user = format!("{}#{}#{}", cfg.username, target.name, db_user);
+            let compound_user = format!("{}+{}+{}", cfg.username, target.name, db_user);
 
             match target.protocol {
                 AssetProtocol::Postgres => {
                     let port = gateway_port.unwrap_or(5433);
                     let dbname = database.unwrap_or_else(|| db_user.clone());
                     let conninfo = format!(
-                        "host={gw_host} port={port} user={compound_user} dbname={dbname} sslmode=disable"
+                        "host={gw_host} port={port} user={compound_user} dbname={dbname} sslmode=prefer"
                     );
                     let display = format!("psql \"{conninfo}\"");
                     if print_only {
@@ -408,7 +408,7 @@ pub async fn execute(cli: PicketCli) -> Result<String, AppError> {
                 AssetProtocol::Mysql => {
                     let port = gateway_port.unwrap_or(3307);
                     let display = format!(
-                        "mysql -h {gw_host} -P {port} -u '{compound_user}' -p --enable-cleartext-plugin"
+                        "mysql -h {gw_host} -P {port} -u {compound_user} -p --enable-cleartext-plugin"
                     );
                     if print_only {
                         return Ok(display);

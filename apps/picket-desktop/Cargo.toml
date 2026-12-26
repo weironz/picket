@@ -1,0 +1,24 @@
+[package]
+name = "picket-desktop"
+description = "Cross-platform pure-Rust Zero-Trust Desktop Workstation & Native App-Window Launcher for Picket PAM"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "picket-desktop"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
+clap.workspace = true
+picket-api-types.workspace = true
+picket-cli.workspace = true
+picket-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

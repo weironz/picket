@@ -21,6 +21,7 @@ members = [
     "apps/picket-server",
     "apps/picket-agent",
     "apps/picket-cli",
+    "apps/picket-desktop",
 ]
 
 [workspace.package]

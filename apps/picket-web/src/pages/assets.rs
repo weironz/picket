@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
 use picket_api_types::{
-    AgentDto, AgentStatus, AssetAuthMode, AssetDto, AssetEnv, AssetProtocol,
-    CreateAssetAccountRequest, CreateAssetRequest, SecretType, SshCaPublicKeyResponse,
+    AgentDto, AgentStatus, AssetAuthMode, AssetDto, AssetEnv, AssetGroupDto, AssetProtocol,
+    BulkImportAssetsRequest, CreateAssetAccountRequest, CreateAssetGroupRequest,
+    CreateAssetRequest, RotateAccountSecretRequest, SecretType, SshCaPublicKeyResponse,
 };
 use uuid::Uuid;
 
@@ -15,6 +16,7 @@ pub fn AssetsPage() -> Element {
     let mut ctx = use_context::<AppContext>();
     let mut assets = use_signal(Vec::<AssetDto>::new);
     let mut agents = use_signal(Vec::<AgentDto>::new);
+    let mut asset_groups = use_signal(Vec::<AssetGroupDto>::new);
     let mut name = use_signal(String::new);
     let mut protocol = use_signal(|| "ssh".to_string());
     let mut host = use_signal(|| "127.0.0.1".to_string());
@@ -28,6 +30,13 @@ pub fn AssetsPage() -> Element {
     let mut secret_type = use_signal(|| "none_ca".to_string());
     let mut secret_plain = use_signal(String::new);
 
+    let mut group_name = use_signal(String::new);
+    let mut group_desc = use_signal(String::new);
+    let mut csv_payload = use_signal(|| {
+        "name,protocol,host,port,env,auth_mode\nwin-jump-01,rdp,10.1.30.88,3389,dev,vault\n"
+            .to_string()
+    });
+
     let reload = move || {
         spawn(async move {
             match api_client::list_assets().await {
@@ -36,6 +45,9 @@ pub fn AssetsPage() -> Element {
             }
             if let Ok(agent_list) = api_client::list_agents().await {
                 agents.set(agent_list);
+            }
+            if let Ok(groups) = api_client::list_asset_groups().await {
+                asset_groups.set(groups);
             }
         });
     };
@@ -50,7 +62,13 @@ pub fn AssetsPage() -> Element {
                 div { class: "pk-page-header",
                     div {
                         h1 { class: "pk-page-title", "多协议资产与 Vault 凭据库" }
-                        p { class: "pk-page-desc", "统一纳管 SSH 主机、PostgreSQL / MySQL 数据库与 Kubernetes 集群，支持 SSH CA 短效证书、Vault 信封加密代填以及反向穿透 Agent 私有网段路由。" }
+                        p { class: "pk-page-desc", "统一纳管 SSH 主机、PostgreSQL / MySQL 数据库、Kubernetes 集群与 Windows RDP 远程桌面，支持 Cedar 资产分组、CSV 批量导入导出及 Vault 凭据一键轮换。" }
+                    }
+                    a {
+                        class: "pk-btn pk-btn-sm",
+                        href: "/api/v1/assets/export?format=csv",
+                        target: "_blank",
+                        "导出资产 CSV"
                     }
                 }
 
@@ -60,7 +78,7 @@ pub fn AssetsPage() -> Element {
                         div { class: "pk-grid-2",
                             div { class: "pk-field",
                                 label { class: "pk-label", "资产名称" }
-                                input { class: "pk-input", value: "{name}", oninput: move |e| name.set(e.value()), placeholder: "prod-gpu-01 / prod-pg-01 / gpu-k8s" }
+                                input { class: "pk-input", value: "{name}", oninput: move |e| name.set(e.value()), placeholder: "prod-gpu-01 / prod-pg-01 / win-rdp-01" }
                             }
                             div { class: "pk-field",
                                 label { class: "pk-label", "协议类型" }
@@ -82,6 +100,10 @@ pub fn AssetsPage() -> Element {
                                                 port.set("6443".into());
                                                 auth_mode.set("vault".into());
                                             }
+                                            "rdp" => {
+                                                port.set("3389".into());
+                                                auth_mode.set("vault".into());
+                                            }
                                             _ => {
                                                 port.set("22".into());
                                             }
@@ -92,6 +114,7 @@ pub fn AssetsPage() -> Element {
                                     option { value: "postgres", "PostgreSQL 数据库 (port 5432)" }
                                     option { value: "mysql", "MySQL 数据库 (port 3306)" }
                                     option { value: "k8s", "Kubernetes API 集群 (port 6443)" }
+                                    option { value: "rdp", "Windows / Linux RDP 桌面 (port 3389)" }
                                 }
                             }
                             div { class: "pk-field",
@@ -139,12 +162,14 @@ pub fn AssetsPage() -> Element {
                                     "postgres" => AssetProtocol::Postgres,
                                     "mysql" => AssetProtocol::Mysql,
                                     "k8s" => AssetProtocol::K8s,
+                                    "rdp" => AssetProtocol::Rdp,
                                     _ => AssetProtocol::Ssh,
                                 };
                                 let default_port = match proto {
                                     AssetProtocol::Postgres => 5432,
                                     AssetProtocol::Mysql => 3306,
                                     AssetProtocol::K8s => 6443,
+                                    AssetProtocol::Rdp => 3389,
                                     _ => 22,
                                 };
                                 let req = CreateAssetRequest {
@@ -206,7 +231,7 @@ pub fn AssetsPage() -> Element {
                                 label { class: "pk-label", "凭据类型" }
                                 select { class: "pk-select", value: "{secret_type}", onchange: move |e| secret_type.set(e.value()),
                                     option { value: "none_ca", "SSH CA 证书免密 (none_ca)" }
-                                    option { value: "password", "托管密码 (SSH / DB 密码 Vault 加密)" }
+                                    option { value: "password", "托管密码 (SSH / DB / RDP Vault 加密)" }
                                     option { value: "ssh_key", "托管私钥 PEM (Vault 加密)" }
                                     option { value: "bearer_token", "K8s ServiceAccount Token (Vault 加密)" }
                                 }
@@ -259,6 +284,104 @@ pub fn AssetsPage() -> Element {
                     }
                 }
 
+                div { class: "pk-grid-2", style: "margin-bottom: 20px;",
+                    div { class: "pk-card",
+                        h3 { style: "margin-top: 0;", "Cedar 资产分组 (Picket::AssetGroup)" }
+                        p { style: "font-size: 12px; color: #94a3b8; margin-top: 0;",
+                            "创建分组后可在 Cedar 策略中使用 resource in Picket::AssetGroup::\"分组名\" 进行统一授权。"
+                        }
+                        div { class: "pk-grid-2",
+                            div { class: "pk-field",
+                                label { class: "pk-label", "分组名称" }
+                                input { class: "pk-input pk-mono", value: "{group_name}", oninput: move |e| group_name.set(e.value()), placeholder: "gpu-prod" }
+                            }
+                            div { class: "pk-field",
+                                label { class: "pk-label", "分组说明" }
+                                input { class: "pk-input", value: "{group_desc}", oninput: move |e| group_desc.set(e.value()), placeholder: "生产 GPU 集群节点" }
+                            }
+                        }
+                        button {
+                            class: "pk-btn pk-btn-primary pk-btn-sm",
+                            onclick: move |_| {
+                                let req = CreateAssetGroupRequest {
+                                    name: group_name.read().trim().to_string(),
+                                    description: group_desc.read().trim().to_string(),
+                                };
+                                spawn(async move {
+                                    match api_client::create_asset_group(&req).await {
+                                        Ok(g) => {
+                                            group_name.set(String::new());
+                                            group_desc.set(String::new());
+                                            ctx.show_info(format!("已创建资产分组：{}", g.name));
+                                            reload();
+                                        }
+                                        Err(e) => ctx.show_error(e.message),
+                                    }
+                                });
+                            },
+                            "新建分组"
+                        }
+                        div { style: "display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px;",
+                            for g in asset_groups.read().iter() {
+                                {
+                                    let gid = g.id;
+                                    let gname = g.name.clone();
+                                    let count = g.asset_ids.len();
+                                    rsx! {
+                                        span { key: "{gid}", class: "pk-badge pk-badge-blue", style: "gap: 6px;",
+                                            "{gname} ({count} 资产)"
+                                            span {
+                                                style: "cursor: pointer; color: #fca5a5;",
+                                                onclick: move |_| {
+                                                    spawn(async move {
+                                                        if api_client::delete_asset_group(gid).await.is_ok() {
+                                                            ctx.show_info("资产分组已删除");
+                                                            reload();
+                                                        }
+                                                    });
+                                                },
+                                                "×"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    div { class: "pk-card",
+                        h3 { style: "margin-top: 0;", "CSV 批量导入资产" }
+                        div { class: "pk-field",
+                            label { class: "pk-label", "CSV 内容（表头：name,protocol,host,port,env,auth_mode）" }
+                            textarea {
+                                class: "pk-textarea pk-mono",
+                                rows: 4,
+                                value: "{csv_payload}",
+                                oninput: move |e| csv_payload.set(e.value()),
+                            }
+                        }
+                        button {
+                            class: "pk-btn pk-btn-primary pk-btn-sm",
+                            onclick: move |_| {
+                                let req = BulkImportAssetsRequest {
+                                    format: "csv".to_string(),
+                                    payload: csv_payload.read().clone(),
+                                };
+                                spawn(async move {
+                                    match api_client::bulk_import_assets(&req).await {
+                                        Ok(res) => {
+                                            ctx.show_info(format!("导入完成：成功 {}，跳过 {}", res.imported, res.skipped));
+                                            reload();
+                                        }
+                                        Err(e) => ctx.show_error(e.message),
+                                    }
+                                });
+                            },
+                            "批量导入 CSV"
+                        }
+                    }
+                }
+
                 div { class: "pk-card",
                     table { class: "pk-table",
                         thead {
@@ -268,7 +391,7 @@ pub fn AssetsPage() -> Element {
                                 th { "连接端点" }
                                 th { "环境" }
                                 th { "认证模式" }
-                                th { "托管账号" }
+                                th { "托管账号（支持一键轮换）" }
                                 th { "操作" }
                             }
                         }
@@ -280,6 +403,7 @@ pub fn AssetsPage() -> Element {
                                         AssetProtocol::Postgres => "pk-badge pk-badge-blue",
                                         AssetProtocol::Mysql => "pk-badge pk-badge-amber",
                                         AssetProtocol::K8s => "pk-badge pk-badge-green",
+                                        AssetProtocol::Rdp => "pk-badge pk-badge-blue",
                                         _ => "pk-badge pk-badge-slate",
                                     };
                                     rsx! {
@@ -294,9 +418,36 @@ pub fn AssetsPage() -> Element {
                                                     for acc in asset.accounts.iter() {
                                                         {
                                                             let acc_id = acc.id;
+                                                            let acc_user = acc.os_username.clone();
+                                                            let can_rotate = acc.secret_type != SecretType::NoneCa;
                                                             rsx! {
                                                                 span { key: "{acc.id}", class: "pk-badge pk-badge-slate", style: "gap: 6px;",
                                                                     "{acc.os_username} ({acc.secret_type.as_str()})"
+                                                                    if can_rotate {
+                                                                        span {
+                                                                            style: "cursor: pointer; color: #93c5fd; font-size: 11px;",
+                                                                            title: "自动生成 CSPRNG 密码并轮换 Vault 密文",
+                                                                            onclick: move |_| {
+                                                                                let uname = acc_user.clone();
+                                                                                spawn(async move {
+                                                                                    match api_client::rotate_account_secret(
+                                                                                        aid,
+                                                                                        acc_id,
+                                                                                        &RotateAccountSecretRequest { new_secret: None },
+                                                                                    )
+                                                                                    .await
+                                                                                    {
+                                                                                        Ok(res) => ctx.show_info(format!(
+                                                                                            "账号 {uname} Vault 凭据已轮换（{}，{} 位）",
+                                                                                            res.rotation_mode, res.secret_length
+                                                                                        )),
+                                                                                        Err(e) => ctx.show_error(e.message),
+                                                                                    }
+                                                                                });
+                                                                            },
+                                                                            "轮换"
+                                                                        }
+                                                                    }
                                                                     span {
                                                                         style: "cursor: pointer; color: #fca5a5;",
                                                                         onclick: move |_| {

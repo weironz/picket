@@ -126,11 +126,16 @@ build-web:
     cp -a target/dx/picket-web/release/web/public/. apps/picket-web/dist/
     @echo "✅ Synced production Web UI bundle into apps/picket-web/dist"
 
-# Build self-contained production binaries (picket-server + picket-agent + picket CLI) and package tarball + SHA256
+# Build pure-Rust cross-platform desktop workstation companion (`picket-desktop`)
+build-desktop:
+    cargo build --release -p picket-desktop
+    @echo "✅ Built pure-Rust desktop workstation: target/release/picket-desktop"
+
+# Build self-contained production binaries (picket-server + picket-agent + picket CLI + picket-desktop) and package tarball + SHA256
 build-release version="dev": build-web
     #!/usr/bin/env bash
     set -euo pipefail
-    cargo build --release -p {{binary}} -p picket-agent -p picket-cli
+    cargo build --release -p {{binary}} -p picket-agent -p picket-cli -p picket-desktop
     OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
     ARCH="$(uname -m)"
     PKG_NAME="picket-${OS}-${ARCH}-{{version}}"
@@ -140,6 +145,7 @@ build-release version="dev": build-web
     cp "target/release/{{binary}}" "${STAGE_DIR}/{{binary}}"
     cp "target/release/picket-agent" "${STAGE_DIR}/picket-agent"
     cp "target/release/picket" "${STAGE_DIR}/picket"
+    cp "target/release/picket-desktop" "${STAGE_DIR}/picket-desktop"
     cp "{{prod_compose}}" "${STAGE_DIR}/compose.yaml"
     cp ".env.example" "${STAGE_DIR}/.env.example"
     cp "LICENSE" "${STAGE_DIR}/LICENSE"

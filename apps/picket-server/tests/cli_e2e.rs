@@ -219,7 +219,7 @@ async fn picket_cli_login_whoami_ls_request_agents_and_ssh_print_e2e() {
     .expect("picket ssh print-only");
     assert_eq!(
         ssh_cmd,
-        format!("ssh -p 2222 '{username}#{asset_name}#ops@127.0.0.1'")
+        format!("ssh -p 2222 {username}+{asset_name}+ops@127.0.0.1")
     );
 
     server_task.abort();

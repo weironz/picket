@@ -4381,6 +4381,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "picket-desktop"
+version = "0.3.0"
+dependencies = [
+ "axum",
+ "clap",
+ "picket-api-types",
+ "picket-cli",
+ "picket-core",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "picket-gateway-db"
 version = "0.3.0"
 dependencies = [

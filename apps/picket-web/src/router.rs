@@ -9,6 +9,9 @@ use crate::pages::audit::{AuditHistoryPage, AuditLivePage, AuditSessionReplayPag
 use crate::pages::login::{LoginPage, ProfilePage};
 use crate::pages::mcp::McpPage;
 use crate::pages::policies::{PoliciesPage, RiskRulesPage};
+use crate::pages::rdp_desktop::RdpDesktopPage;
+use crate::pages::sql_workbench::SqlWorkbenchPage;
+use crate::pages::sso::SsoSettingsPage;
 use crate::pages::users::UsersPage;
 use crate::pages::workspace::WorkspacePage;
 
@@ -23,6 +26,10 @@ pub enum Route {
     Profile {},
     #[route("/workspace")]
     Workspace {},
+    #[route("/sql")]
+    SqlWorkbench {},
+    #[route("/rdp/:asset_id/:account_id")]
+    RdpDesktop { asset_id: String, account_id: String },
     #[route("/assets")]
     Assets {},
     #[route("/agents")]
@@ -33,6 +40,8 @@ pub enum Route {
     Mcp {},
     #[route("/settings/ca")]
     SettingsCa {},
+    #[route("/settings/sso")]
+    SettingsSso {},
     #[route("/users")]
     Users {},
     #[route("/policies")]
@@ -80,6 +89,16 @@ fn Workspace() -> Element {
 }
 
 #[component]
+fn SqlWorkbench() -> Element {
+    rsx! { SqlWorkbenchPage {} }
+}
+
+#[component]
+fn RdpDesktop(asset_id: String, account_id: String) -> Element {
+    rsx! { RdpDesktopPage { asset_id, account_id } }
+}
+
+#[component]
 fn Assets() -> Element {
     rsx! { AssetsPage {} }
 }
@@ -102,6 +121,11 @@ fn Mcp() -> Element {
 #[component]
 fn SettingsCa() -> Element {
     rsx! { SettingsCaPage {} }
+}
+
+#[component]
+fn SettingsSso() -> Element {
+    rsx! { SsoSettingsPage {} }
 }
 
 #[component]

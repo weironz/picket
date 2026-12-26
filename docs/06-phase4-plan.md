@@ -82,7 +82,7 @@ flowchart TD
 - **原生桌面客户端（`apps/picket-desktop`）**：
   - 新增跨平台纯 Rust 原生桌面工作台包 `apps/picket-desktop`（提供本地 WebView/桌面模式启动器 + 零信任本地代理管理 + 多资产一键拉起原生终端/浏览器控制台，支持 `just build-desktop` 并保持无头 CI `just check` 全绿）。
 - **验收**：
-  - [ ] `just check` + `just build-web` + 桌面端编译全绿。
+  - [x] `just check` + `just build-web` + 桌面端编译全绿。
 
 ### Step 30（D）：`v0.4.0` 正式发版与 `10.1.30.49` HTTPS + 全功能实网升级验收
 - 升级版本号至 **`v0.4.0`**，构建多二进制发布包 `dist/picket-linux-x86_64-v0.4.0.tar.gz`，推送 `main` 并发布 GitHub Release **`v0.4.0`**；

@@ -358,15 +358,15 @@ fn draw_ui(frame: &mut ratatui::Frame<'_>, app: &mut TuiApp) {
             .unwrap_or("ops");
         let cmd_preview = match a.protocol {
             AssetProtocol::Postgres => format!(
-                "psql \"host={gw_host} port=5433 user={}#{}#{acc} sslmode=disable\"",
+                "psql \"host={gw_host} port=5433 user={}+{}+{acc} sslmode=prefer\"",
                 app.username, a.name
             ),
             AssetProtocol::Mysql => format!(
-                "mysql -h {gw_host} -P 3307 -u '{}#{}#{acc}' -p --enable-cleartext-plugin",
+                "mysql -h {gw_host} -P 3307 -u {}+{}+{acc} -p --enable-cleartext-plugin",
                 app.username, a.name
             ),
             AssetProtocol::K8s => format!("picket kubeconfig {} -o kubeconfig.yaml", a.name),
-            _ => format!("ssh -p 2222 '{}#{}#{acc}@{gw_host}'", app.username, a.name),
+            _ => format!("ssh -p 2222 {}+{}+{acc}@{gw_host}", app.username, a.name),
         };
         vec![
             Line::from(vec![
