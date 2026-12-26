@@ -126,7 +126,7 @@ flowchart TD
     - `GET/POST /api/v1/jit/requests`、`POST /api/v1/jit/requests/{id}/approve`、`POST /api/v1/jit/requests/{id}/deny`、`POST /api/v1/jit/requests/{id}/revoke`；
     - `GET/POST/DELETE /api/v1/webhooks`。
 - **验收标准**：
-  - [ ] 集成测试覆盖：仅允许 `context.has_approved_ticket == true` 的生产 Cedar 策略 -> 申请前连接被拒（`403`）-> 提交工单 -> 自审被拒（`403`）-> 管理员批准 -> 立即签发 Ticket 连接成功 -> 管理员一键撤销 -> 再次申请被拒且触发活跃会话通知。
+  - [x] 集成测试覆盖：仅允许 `context.has_approved_ticket == true` 的生产 Cedar 策略 -> 申请前连接被拒（`403`）-> 提交工单 -> 自审被拒（`403`）-> 管理员批准 -> 立即签发 Ticket 连接成功 -> 管理员一键撤销 -> 再次申请被拒且触发活跃会话通知。
 
 ---
 

@@ -521,4 +521,34 @@ impl PicketRepo {
         .map_err(|e| AppError::Storage(format!("failed to batch insert session commands: {e}")))?;
         Ok(())
     }
+
+    /// Check whether `user_id` currently holds a live, approved, unexpired JIT access ticket
+    /// for `(asset_id, os_username, action)`.
+    pub async fn has_active_jit_ticket(
+        &self,
+        user_id: Uuid,
+        asset_id: Uuid,
+        os_username: &str,
+        action: &str,
+    ) -> Result<bool, AppError> {
+        let allowed: bool = sqlx::query_scalar(
+            "SELECT EXISTS( \
+                SELECT 1 FROM access_requests \
+                WHERE requester_id = $1 \
+                  AND asset_id = $2 \
+                  AND os_username = $3 \
+                  AND action = $4 \
+                  AND status = 'approved' \
+                  AND expires_at > NOW() \
+             )",
+        )
+        .bind(user_id)
+        .bind(asset_id)
+        .bind(os_username)
+        .bind(action)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| AppError::Storage(format!("failed to check active JIT ticket: {e}")))?;
+        Ok(allowed)
+    }
 }

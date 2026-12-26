@@ -10,6 +10,7 @@ use picket_db::{
 };
 use picket_gateway_ssh::{ActiveSessionRegistry, SshGatewayDeps, UpstreamConnector};
 use picket_iam::{IamService, OidcClient, ensure_bootstrap_admin};
+use picket_jit::{JitService, WebhookNotifier};
 use picket_policy::PolicyEvaluator;
 use picket_tunnel::AgentTunnelRegistry;
 use picket_vault::VaultService;
@@ -37,11 +38,12 @@ pub struct AppState {
     pub recording_store: RecordingStore,
     pub registry: ActiveSessionRegistry,
     pub tunnel_registry: AgentTunnelRegistry,
+    pub jit: JitService,
     pub upstream: UpstreamConnector,
 }
 
 impl AppState {
-    /// Initialize all Picket subsystems (PostgreSQL + migrations + Vault + SSH/X.509 CA + IAM + Cedar + Audit + Tunnel + Gateway).
+    /// Initialize all Picket subsystems (PostgreSQL + migrations + Vault + SSH/X.509 CA + IAM + Cedar + Audit + Tunnel + JIT + Gateway).
     pub async fn init(config: &PicketConfig) -> Result<Self, AppError> {
         let database_url = config.database_url.as_deref().ok_or_else(|| {
             AppError::Config("DATABASE_URL is required to start picket-server".into())
@@ -88,16 +90,24 @@ impl AppState {
         let risk_matcher = CommandRiskMatcher::new(repo.clone(), event_bus_trait.clone()).await?;
         let command_writer = AsyncCommandWriter::spawn(repo.clone());
         let recording_store = RecordingStore::from_config(&config.storage)?;
-        let registry = ActiveSessionRegistry::new(event_bus_trait);
+        let registry = ActiveSessionRegistry::new(event_bus_trait.clone());
         let tunnel_registry = AgentTunnelRegistry::new();
+        let webhook_notifier = WebhookNotifier::new(pool.clone(), vault.clone())?;
+        let jit = JitService::new(
+            pool.clone(),
+            repo.clone(),
+            event_bus_trait,
+            webhook_notifier,
+        );
         let upstream = UpstreamConnector::new(repo.clone(), vault.clone(), ssh_ca.clone())
             .with_tunnel_registry(tunnel_registry.clone());
 
-        // Background worker: periodically purge expired one-time connection tickets and user sessions.
+        // Background worker: periodically purge expired one-time connection tickets, user sessions, and JIT approvals.
         let purge_tickets = ticket_store.clone();
         let purge_pool = pool.clone();
+        let purge_jit = jit.clone();
         tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(Duration::from_secs(60));
+            let mut ticker = tokio::time::interval(Duration::from_secs(30));
             loop {
                 ticker.tick().await;
                 if let Err(err) = purge_tickets.purge_expired().await {
@@ -106,6 +116,9 @@ impl AppState {
                 let _ = sqlx::query("DELETE FROM user_sessions WHERE expires_at <= NOW()")
                     .execute(&purge_pool)
                     .await;
+                if let Err(err) = purge_jit.expire_overdue_requests().await {
+                    warn!(error = %err, "failed to expire overdue JIT access requests");
+                }
             }
         });
 
@@ -131,6 +144,7 @@ impl AppState {
             recording_store,
             registry,
             tunnel_registry,
+            jit,
             upstream,
         })
     }

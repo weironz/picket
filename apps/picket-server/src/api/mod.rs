@@ -3,6 +3,7 @@ pub mod assets;
 pub mod audit;
 pub mod auth;
 pub mod command_rules;
+pub mod jit;
 pub mod policies;
 pub mod sftp;
 pub mod tickets;
@@ -14,7 +15,7 @@ use axum::routing::{delete, get, post, put};
 use crate::state::AppState;
 use crate::ws;
 
-/// Mount all `/api/v1/*` Control Plane, SFTP, Audit, Agent Tunnel, and WebSocket routes.
+/// Mount all `/api/v1/*` Control Plane, SFTP, Audit, Agent Tunnel, JIT, and WebSocket routes.
 pub fn router() -> Router<AppState> {
     Router::new()
         // Auth, MFA, OIDC & System CA
@@ -37,6 +38,19 @@ pub fn router() -> Router<AppState> {
         .route("/agents/enroll", post(agents::enroll_agent))
         .route("/agents/{id}", delete(agents::revoke_agent))
         .route("/agent/tunnel", get(agents::agent_tunnel_ws))
+        // JIT Temporary Access Approvals & Notification Webhooks
+        .route(
+            "/jit/requests",
+            get(jit::list_requests).post(jit::create_request),
+        )
+        .route("/jit/requests/{id}/approve", post(jit::approve_request))
+        .route("/jit/requests/{id}/deny", post(jit::deny_request))
+        .route("/jit/requests/{id}/revoke", post(jit::revoke_request))
+        .route(
+            "/webhooks",
+            get(jit::list_webhooks).post(jit::create_webhook),
+        )
+        .route("/webhooks/{id}", delete(jit::delete_webhook))
         // Assets & Vault-sealed Accounts
         .route(
             "/assets",

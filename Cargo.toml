@@ -11,6 +11,7 @@ members = [
     "crates/picket-audit",
     "crates/picket-gateway-ssh",
     "crates/picket-tunnel",
+    "crates/picket-jit",
     "crates/picket-mcp",
     "crates/picket-ai",
     "apps/picket-web",
@@ -44,6 +45,7 @@ picket-iam = { version = "0.1.0", path = "crates/picket-iam" }
 picket-policy = { version = "0.1.0", path = "crates/picket-policy" }
 picket-audit = { version = "0.1.0", path = "crates/picket-audit" }
 picket-tunnel = { version = "0.1.0", path = "crates/picket-tunnel" }
+picket-jit = { version = "0.1.0", path = "crates/picket-jit" }
 picket-gateway-ssh = { version = "0.1.0", path = "crates/picket-gateway-ssh" }
 dashmap = "6.1"
 
@@ -76,6 +78,7 @@ chacha20poly1305 = "0.10"
 argon2 = "0.5"
 totp-rs = { version = "6.0", features = ["otpauth"] }
 governor = "0.10"
+hmac = "0.12"
 sha2 = "0.10"
 rand = "0.10"
 hex = "0.4"

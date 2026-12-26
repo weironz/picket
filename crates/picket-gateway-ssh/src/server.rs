@@ -132,6 +132,11 @@ impl SshClientHandler {
     ) -> Result<bool, AppError> {
         let tags: BTreeMap<String, String> =
             serde_json::from_value(asset.tags.clone()).unwrap_or_default();
+        let has_approved_ticket = self
+            .deps
+            .repo
+            .has_active_jit_ticket(principal.id, asset.id, os_account, action)
+            .await?;
         let decision = self
             .deps
             .policy
@@ -156,7 +161,7 @@ impl SshClientHandler {
                     client_ip: self.client_ip.clone(),
                     mfa_verified: principal.mfa_verified,
                     local_hour: i64::from(Utc::now().hour()),
-                    has_approved_ticket: false,
+                    has_approved_ticket,
                 },
             )
             .await?;

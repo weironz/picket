@@ -1,0 +1,29 @@
+[package]
+name = "picket-jit"
+description = "Just-In-Time (JIT) temporary privileged access approval engine and multi-channel webhook notifier"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+hex.workspace = true
+hmac.workspace = true
+picket-api-types.workspace = true
+picket-core.workspace = true
+picket-db.workspace = true
+picket-vault.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true

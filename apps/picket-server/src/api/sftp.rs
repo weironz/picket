@@ -64,11 +64,15 @@ async fn open_authorized_sftp(
         os_account: account.os_username.clone(),
         tags,
     };
+    let has_approved_ticket = state
+        .repo
+        .has_active_jit_ticket(principal.id, asset.id, &account.os_username, action)
+        .await?;
     let eval_ctx = EvalContext {
         client_ip: client_ip.to_string(),
         mfa_verified: principal.mfa_verified,
         local_hour: i64::from(Utc::now().hour()),
-        has_approved_ticket: false,
+        has_approved_ticket,
     };
 
     let decision = state
