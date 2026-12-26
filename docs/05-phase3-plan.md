@@ -44,7 +44,7 @@ flowchart TD
   - **MySQL 线协议透明代理**（`PICKET_MYSQL_BIND`，默认 `0.0.0.0:3307`）：处理 v10 Server Greeting / HandshakeResponse41、校验 Picket 身份与 Cedar 策略、透传上游认证并实时拦截 `COM_QUERY (0x03)`。
   - **确定性 SQL 风控卫士 (`SqlRiskGuard`)**：实时阻断 `DROP DATABASE`、`DROP TABLE`、`TRUNCATE`、无 `WHERE` 的 `DELETE` / `UPDATE` 及全局 `CommandRiskMatcher` 规则，返回原生 PG `ErrorResponse (42501)` / MySQL `ERR_Packet (1142)` 而不中断连接；全量 SQL 语句异步写入 `sessions` + `session_commands (channel_type='sql')`。
 - **验收**：
-  - [ ] 集成测试 `apps/picket-server/tests/db_gateway_e2e.rs`：真实 PG 客户端（`sqlx`）经 `:5433` 代理连接开发库，`SELECT 1` 成功并落库审计，`DROP TABLE` / 无 `WHERE` 的 `DELETE` 被拦截；MySQL 线协议模拟测试验证认证、放行与拦截。
+  - [x] 集成测试 `apps/picket-server/tests/db_gateway_e2e.rs`：真实 PG 客户端（`sqlx`）经 `:5433` 代理连接开发库，`SELECT 1` 成功并落库审计，`DROP TABLE` / 无 `WHERE` 的 `DELETE` 被拦截；MySQL 线协议模拟测试验证认证、放行与拦截。
 
 ### Step 21：Kubernetes API 零信任代理（`crates/picket-gateway-k8s`）（M10）
 - 挂载 `/api/v1/k8s/{asset_id}/{*path}` 与 `/api/v1/k8s/{asset_id}/kubeconfig`：
@@ -53,7 +53,7 @@ flowchart TD
   - 拦截高危集群删除请求（如 `DELETE /api/v1/namespaces/...` 若命中风控规则）并全量记录 `k8s_api` 审计指令；
   - 一键生成标准 `kubeconfig` YAML（控制台按钮 + `picket kubeconfig <asset>`）。
 - **验收**：
-  - [ ] 集成测试 `apps/picket-server/tests/k8s_gateway_e2e.rs` 覆盖 `k8s:read` 放行、Vault Token 透明注入、`k8s:write` 未授权拦截、kubeconfig 导出与审计入库。
+  - [x] 集成测试 `apps/picket-server/tests/k8s_gateway_e2e.rs` 覆盖 `k8s:read` 放行、Vault Token 透明注入、`k8s:write` 未授权拦截、kubeconfig 导出与审计入库。
 
 ### Step 22：AI 离线会话风险研判与脱敏引擎（`crates/picket-ai`）（M11）
 - 激活 `crates/picket-ai`（严守 AI 红线：仅离线事后异步分析，绝不进入实时鉴权热路径）：

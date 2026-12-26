@@ -8,6 +8,8 @@ use picket_db::{
     PgControlEventBus, PgPool, PgTicketStore, PicketRepo, connect_pool, ensure_upcoming_partitions,
     run_migrations,
 };
+use picket_gateway_db::DbGatewayDeps;
+use picket_gateway_k8s::K8sProxyService;
 use picket_gateway_ssh::{ActiveSessionRegistry, SshGatewayDeps, UpstreamConnector};
 use picket_iam::{IamService, OidcClient, PasskeyService, ensure_bootstrap_admin};
 use picket_jit::{JitService, WebhookNotifier};
@@ -17,7 +19,7 @@ use picket_tunnel::AgentTunnelRegistry;
 use picket_vault::VaultService;
 use tracing::{info, warn};
 
-/// Shared runtime dependencies injected into Axum HTTP/WebSocket handlers and the SSH gateway.
+/// Shared runtime dependencies injected into Axum HTTP/WebSocket handlers and the multi-protocol gateways.
 #[derive(Clone)]
 pub struct AppState {
     pub role: NodeRole,
@@ -42,11 +44,12 @@ pub struct AppState {
     pub tunnel_registry: AgentTunnelRegistry,
     pub jit: JitService,
     pub mcp: McpGatewayService,
+    pub k8s_proxy: K8sProxyService,
     pub upstream: UpstreamConnector,
 }
 
 impl AppState {
-    /// Initialize all Picket subsystems (PostgreSQL + migrations + Vault + SSH/X.509 CA + IAM + Passkey + Cedar + Audit + Tunnel + JIT + MCP + Gateway).
+    /// Initialize all Picket subsystems (PostgreSQL + migrations + Vault + SSH/X.509 CA + IAM + Passkey + Cedar + Audit + Tunnel + JIT + MCP + K8s/DB/SSH Gateways).
     pub async fn init(config: &PicketConfig) -> Result<Self, AppError> {
         let database_url = config.database_url.as_deref().ok_or_else(|| {
             AppError::Config("DATABASE_URL is required to start picket-server".into())
@@ -113,6 +116,14 @@ impl AppState {
             risk_matcher.clone(),
             upstream.clone(),
         );
+        let k8s_proxy = K8sProxyService::new(
+            config.node_id.clone(),
+            repo.clone(),
+            vault.clone(),
+            policy_evaluator.clone(),
+            risk_matcher.clone(),
+            command_writer.clone(),
+        )?;
 
         // Background worker: periodically purge expired one-time connection tickets, user sessions, and JIT approvals.
         let purge_tickets = ticket_store.clone();
@@ -159,6 +170,7 @@ impl AppState {
             tunnel_registry,
             jit,
             mcp,
+            k8s_proxy,
             upstream,
         })
     }
@@ -176,6 +188,20 @@ impl AppState {
             recording_store: self.recording_store.clone(),
             registry: self.registry.clone(),
             upstream: self.upstream.clone(),
+        }
+    }
+
+    #[must_use]
+    pub fn db_gateway_deps(&self) -> DbGatewayDeps {
+        DbGatewayDeps {
+            node_id: self.node_id.clone(),
+            repo: self.repo.clone(),
+            iam: self.iam.clone(),
+            vault: self.vault.clone(),
+            policy: self.policy_evaluator.clone(),
+            risk_matcher: self.risk_matcher.clone(),
+            command_writer: self.command_writer.clone(),
+            tunnel_registry: self.tunnel_registry.clone(),
         }
     }
 }

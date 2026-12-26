@@ -171,13 +171,13 @@ pub async fn create_asset_account(
     let account_id = new_id_v7();
     let (dek_id, ciphertext, nonce) = match req.secret_type {
         SecretType::NoneCa => (None, None, None),
-        SecretType::Password | SecretType::SshKey => {
+        SecretType::Password | SecretType::SshKey | SecretType::BearerToken => {
             let plain_str = req
                 .secret_plaintext
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| {
                     ApiError(AppError::BadRequest(
-                        "secret_plaintext is required for password or ssh_key accounts".into(),
+                        "secret_plaintext is required for password, ssh_key, or bearer_token accounts".into(),
                     ))
                 })?;
             let secret = PlainSecret::new(plain_str);
@@ -281,6 +281,7 @@ pub(crate) fn account_row_to_dto(row: &AssetAccountRow) -> AssetAccountDto {
         secret_type: match row.secret_type.as_str() {
             "password" => SecretType::Password,
             "ssh_key" => SecretType::SshKey,
+            "bearer_token" => SecretType::BearerToken,
             _ => SecretType::NoneCa,
         },
         has_secret: row.ciphertext.is_some(),
@@ -297,6 +298,7 @@ pub(crate) fn asset_row_to_dto(row: &AssetRow, accounts: Vec<AssetAccountDto>) -
         protocol: match row.protocol.as_str() {
             "postgres" => AssetProtocol::Postgres,
             "mysql" => AssetProtocol::Mysql,
+            "k8s" => AssetProtocol::K8s,
             "rdp" => AssetProtocol::Rdp,
             _ => AssetProtocol::Ssh,
         },

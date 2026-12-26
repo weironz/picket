@@ -398,6 +398,7 @@ fn joined_to_dto(row: SessionJoinedRow) -> SessionDto {
         protocol: match row.protocol.as_str() {
             "postgres" => AssetProtocol::Postgres,
             "mysql" => AssetProtocol::Mysql,
+            "k8s" => AssetProtocol::K8s,
             "rdp" => AssetProtocol::Rdp,
             _ => AssetProtocol::Ssh,
         },

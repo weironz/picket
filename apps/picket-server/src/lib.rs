@@ -52,13 +52,38 @@ async fn health_handler(State(state): State<AppState>) -> Json<HealthResponse> {
 pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState::init(&config).await?;
 
-    // Start the native SSH / SFTP proxy gateway (port 2222) when running as `all` or `gateway`.
+    // Start multi-protocol gateways (SSH :2222, PostgreSQL :5433, MySQL :3307) when running as `all` or `gateway`.
+    let pg_bind: SocketAddr = std::env::var("PICKET_PG_BIND")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "0.0.0.0:5433".to_string())
+        .parse()?;
+    let mysql_bind: SocketAddr = std::env::var("PICKET_MYSQL_BIND")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "0.0.0.0:3307".to_string())
+        .parse()?;
+
     if matches!(config.role, NodeRole::All | NodeRole::Gateway) {
         let ssh_bind = config.ssh_bind;
         let gateway = SshGatewayServer::new(state.ssh_gateway_deps());
         tokio::spawn(async move {
             if let Err(err) = gateway.run_on_addr(ssh_bind).await {
                 error!(%ssh_bind, error = %err, "native SSH gateway terminated unexpectedly");
+            }
+        });
+
+        let pg_deps = state.db_gateway_deps();
+        tokio::spawn(async move {
+            if let Err(err) = picket_gateway_db::serve_postgres_proxy(pg_bind, pg_deps).await {
+                error!(%pg_bind, error = %err, "PostgreSQL proxy gateway terminated unexpectedly");
+            }
+        });
+
+        let mysql_deps = state.db_gateway_deps();
+        tokio::spawn(async move {
+            if let Err(err) = picket_gateway_db::serve_mysql_proxy(mysql_bind, mysql_deps).await {
+                error!(%mysql_bind, error = %err, "MySQL proxy gateway terminated unexpectedly");
             }
         });
     }
@@ -71,6 +96,8 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
         node_id = %config.node_id,
         http_bind = %config.http_bind,
         ssh_bind = %config.ssh_bind,
+        %pg_bind,
+        %mysql_bind,
         "picket-server listening"
     );
 

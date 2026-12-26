@@ -404,6 +404,19 @@ impl PicketRepo {
             .map_err(|e| AppError::Storage(format!("failed to query asset account by id: {e}")))
     }
 
+    pub async fn list_asset_accounts_for_asset(
+        &self,
+        asset_id: Uuid,
+    ) -> Result<Vec<AssetAccountRow>, AppError> {
+        sqlx::query_as::<_, AssetAccountRow>(
+            "SELECT * FROM asset_accounts WHERE asset_id = $1 ORDER BY os_username ASC",
+        )
+        .bind(asset_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AppError::Storage(format!("failed to list asset accounts for asset: {e}")))
+    }
+
     pub async fn list_enabled_policies(&self) -> Result<Vec<PolicyRow>, AppError> {
         sqlx::query_as::<_, PolicyRow>(
             "SELECT * FROM policies WHERE is_enabled = TRUE ORDER BY created_at ASC",

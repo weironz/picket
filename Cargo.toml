@@ -10,6 +10,8 @@ members = [
     "crates/picket-policy",
     "crates/picket-audit",
     "crates/picket-gateway-ssh",
+    "crates/picket-gateway-db",
+    "crates/picket-gateway-k8s",
     "crates/picket-tunnel",
     "crates/picket-jit",
     "crates/picket-mcp",
@@ -48,7 +50,10 @@ picket-audit = { version = "0.2.0", path = "crates/picket-audit" }
 picket-tunnel = { version = "0.2.0", path = "crates/picket-tunnel" }
 picket-jit = { version = "0.2.0", path = "crates/picket-jit" }
 picket-mcp = { version = "0.2.0", path = "crates/picket-mcp" }
+picket-ai = { version = "0.2.0", path = "crates/picket-ai" }
 picket-gateway-ssh = { version = "0.2.0", path = "crates/picket-gateway-ssh" }
+picket-gateway-db = { version = "0.2.0", path = "crates/picket-gateway-db" }
+picket-gateway-k8s = { version = "0.2.0", path = "crates/picket-gateway-k8s" }
 picket-cli = { version = "0.2.0", path = "apps/picket-cli" }
 dashmap = "6.1"
 
@@ -83,6 +88,8 @@ totp-rs = { version = "6.0", features = ["otpauth"] }
 governor = "0.10"
 hmac = "0.12"
 sha2 = "0.10"
+sha1 = "0.10"
+md-5 = "0.10"
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
 ed25519-dalek = { version = "3.0", features = ["pkcs8"] }
 rand = "0.10"

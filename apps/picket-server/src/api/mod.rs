@@ -4,6 +4,7 @@ pub mod audit;
 pub mod auth;
 pub mod command_rules;
 pub mod jit;
+pub mod k8s;
 pub mod mcp;
 pub mod policies;
 pub mod sftp;
@@ -11,7 +12,7 @@ pub mod tickets;
 pub mod users;
 
 use axum::Router;
-use axum::routing::{delete, get, post, put};
+use axum::routing::{any, delete, get, post, put};
 
 use crate::state::AppState;
 use crate::ws;
@@ -130,6 +131,10 @@ pub fn router() -> Router<AppState> {
             "/sftp/{asset_id}/{account_id}/rm",
             delete(sftp::remove_path),
         )
+        // Zero-Trust Kubernetes API Reverse Proxy & Kubeconfig Download
+        .route("/k8s/{asset_id}/kubeconfig", get(k8s::get_kubeconfig))
+        .route("/k8s/{asset_id}", any(k8s::proxy_k8s_root))
+        .route("/k8s/{asset_id}/{*path}", any(k8s::proxy_k8s_path))
         // Binary WebSocket Terminal & Admin Live Watch
         .route("/ws/ssh", get(ws::ssh_ws::ws_ssh_handler))
         .route(

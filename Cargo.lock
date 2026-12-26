@@ -4259,6 +4259,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "picket-gateway-db"
+version = "0.2.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "hex",
+ "hmac 0.12.1",
+ "md-5",
+ "picket-audit",
+ "picket-core",
+ "picket-db",
+ "picket-iam",
+ "picket-policy",
+ "picket-tunnel",
+ "picket-vault",
+ "rand 0.10.5",
+ "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "picket-gateway-k8s"
+version = "0.2.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "chrono",
+ "picket-audit",
+ "picket-core",
+ "picket-db",
+ "picket-iam",
+ "picket-policy",
+ "picket-vault",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "picket-gateway-ssh"
 version = "0.2.0"
 dependencies = [
@@ -4392,6 +4437,8 @@ dependencies = [
  "picket-cli",
  "picket-core",
  "picket-db",
+ "picket-gateway-db",
+ "picket-gateway-k8s",
  "picket-gateway-ssh",
  "picket-iam",
  "picket-jit",

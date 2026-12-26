@@ -22,7 +22,7 @@ namespace Picket {
         has_approved_ticket: Bool,
     };
 
-    action "ssh:connect", "ssh:exec", "ssh:port_forward", "sftp:read", "sftp:write", "mcp:read", "mcp:write" appliesTo {
+    action "ssh:connect", "ssh:exec", "ssh:port_forward", "sftp:read", "sftp:write", "mcp:read", "mcp:write", "db:connect", "db:query", "k8s:read", "k8s:write" appliesTo {
         principal: [User],
         resource: [Asset],
         context: AccessContext,

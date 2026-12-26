@@ -229,5 +229,9 @@ pub fn is_valid_action_name(action: &str) -> bool {
             | "sftp:write"
             | "mcp:read"
             | "mcp:write"
+            | "db:connect"
+            | "db:query"
+            | "k8s:read"
+            | "k8s:write"
     )
 }

@@ -11,6 +11,7 @@ pub enum AssetProtocol {
     Postgres,
     Mysql,
     Rdp,
+    K8s,
 }
 
 impl AssetProtocol {
@@ -21,6 +22,7 @@ impl AssetProtocol {
             Self::Postgres => "postgres",
             Self::Mysql => "mysql",
             Self::Rdp => "rdp",
+            Self::K8s => "k8s",
         }
     }
 }
@@ -67,6 +69,7 @@ pub enum SecretType {
     NoneCa,
     Password,
     SshKey,
+    BearerToken,
 }
 
 impl SecretType {
@@ -76,6 +79,7 @@ impl SecretType {
             Self::NoneCa => "none_ca",
             Self::Password => "password",
             Self::SshKey => "ssh_key",
+            Self::BearerToken => "bearer_token",
         }
     }
 }
