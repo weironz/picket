@@ -3,11 +3,13 @@ use picket_api_types::{
     AccessRequestDto, AgentDto, AssetAccountDto, AssetDto, AuditEventDto, CommandRuleDto,
     CreateAccessRequestPayload, CreateAgentTokenRequest, CreateAgentTokenResponse,
     CreateAssetAccountRequest, CreateAssetRequest, CreateCommandRuleRequest, CreateGroupRequest,
-    CreateTicketRequest, CreateTicketResponse, CreateUserRequest, CreateWebhookChannelRequest,
-    DecideAccessRequestPayload, LoginRequest, LoginResponse, PageResponse, PolicyDto,
-    SessionCommandDto, SessionDto, SftpEntryDto, SimulatePolicyRequest, SimulatePolicyResponse,
-    SshCaPublicKeyResponse, TerminateSessionRequest, TotpSetupResponse, UpdateGroupMembersRequest,
-    UpsertPolicyRequest, UserDto, UserGroupDto, VerifyTotpRequest, WebhookChannelDto,
+    CreateMcpTokenRequest, CreateMcpTokenResponse, CreateTicketRequest, CreateTicketResponse,
+    CreateUserRequest, CreateWebhookChannelRequest, DecideAccessRequestPayload, DraftPolicyRequest,
+    DraftPolicyResponse, LoginRequest, LoginResponse, McpApprovalDto, McpTokenDto, PageResponse,
+    PolicyDto, SessionCommandDto, SessionDto, SftpEntryDto, SimulatePolicyRequest,
+    SimulatePolicyResponse, SshCaPublicKeyResponse, TerminateSessionRequest, TotpSetupResponse,
+    UpdateGroupMembersRequest, UpsertPolicyRequest, UserDto, UserGroupDto, VerifyTotpRequest,
+    WebhookChannelDto,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -439,4 +441,56 @@ pub async fn create_webhook(
 
 pub async fn delete_webhook(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
     request_json("DELETE", &format!("/api/v1/webhooks/{id}"), None).await
+}
+
+// === PAM for AI (MCP) & NL-to-Cedar Drafting ===
+pub async fn list_mcp_tokens() -> Result<Vec<McpTokenDto>, ApiClientError> {
+    request_json("GET", "/api/v1/mcp/tokens", None).await
+}
+
+pub async fn create_mcp_token(
+    req: &CreateMcpTokenRequest,
+) -> Result<CreateMcpTokenResponse, ApiClientError> {
+    request_json("POST", "/api/v1/mcp/tokens", to_val(req)).await
+}
+
+pub async fn revoke_mcp_token(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/mcp/tokens/{id}"), None).await
+}
+
+pub async fn list_mcp_approvals() -> Result<Vec<McpApprovalDto>, ApiClientError> {
+    request_json("GET", "/api/v1/mcp/approvals", None).await
+}
+
+pub async fn approve_mcp_write(id: Uuid, note: &str) -> Result<McpApprovalDto, ApiClientError> {
+    request_json(
+        "POST",
+        &format!("/api/v1/mcp/approvals/{id}/approve"),
+        to_val(&DecideAccessRequestPayload {
+            note: note.to_string(),
+        }),
+    )
+    .await
+}
+
+pub async fn deny_mcp_write(id: Uuid, note: &str) -> Result<McpApprovalDto, ApiClientError> {
+    request_json(
+        "POST",
+        &format!("/api/v1/mcp/approvals/{id}/deny"),
+        to_val(&DecideAccessRequestPayload {
+            note: note.to_string(),
+        }),
+    )
+    .await
+}
+
+pub async fn draft_policy(prompt: &str) -> Result<DraftPolicyResponse, ApiClientError> {
+    request_json(
+        "POST",
+        "/api/v1/policies/draft",
+        to_val(&DraftPolicyRequest {
+            prompt: prompt.to_string(),
+        }),
+    )
+    .await
 }

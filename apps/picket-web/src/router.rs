@@ -7,6 +7,7 @@ use crate::pages::approvals::ApprovalsPage;
 use crate::pages::assets::{AssetsPage, SettingsCaPage};
 use crate::pages::audit::{AuditHistoryPage, AuditLivePage, AuditSessionReplayPage};
 use crate::pages::login::{LoginPage, ProfilePage};
+use crate::pages::mcp::McpPage;
 use crate::pages::policies::{PoliciesPage, RiskRulesPage};
 use crate::pages::users::UsersPage;
 use crate::pages::workspace::WorkspacePage;
@@ -28,6 +29,8 @@ pub enum Route {
     Agents {},
     #[route("/approvals")]
     Approvals {},
+    #[route("/mcp")]
+    Mcp {},
     #[route("/settings/ca")]
     SettingsCa {},
     #[route("/users")]
@@ -89,6 +92,11 @@ fn Agents() -> Element {
 #[component]
 fn Approvals() -> Element {
     rsx! { ApprovalsPage {} }
+}
+
+#[component]
+fn Mcp() -> Element {
+    rsx! { McpPage {} }
 }
 
 #[component]

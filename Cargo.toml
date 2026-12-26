@@ -46,6 +46,7 @@ picket-policy = { version = "0.1.0", path = "crates/picket-policy" }
 picket-audit = { version = "0.1.0", path = "crates/picket-audit" }
 picket-tunnel = { version = "0.1.0", path = "crates/picket-tunnel" }
 picket-jit = { version = "0.1.0", path = "crates/picket-jit" }
+picket-mcp = { version = "0.1.0", path = "crates/picket-mcp" }
 picket-gateway-ssh = { version = "0.1.0", path = "crates/picket-gateway-ssh" }
 dashmap = "6.1"
 

@@ -222,6 +222,12 @@ impl PolicyEvaluator {
 pub fn is_valid_action_name(action: &str) -> bool {
     matches!(
         action,
-        "ssh:connect" | "ssh:exec" | "ssh:port_forward" | "sftp:read" | "sftp:write"
+        "ssh:connect"
+            | "ssh:exec"
+            | "ssh:port_forward"
+            | "sftp:read"
+            | "sftp:write"
+            | "mcp:read"
+            | "mcp:write"
     )
 }

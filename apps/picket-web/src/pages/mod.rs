@@ -3,6 +3,7 @@ pub mod approvals;
 pub mod assets;
 pub mod audit;
 pub mod login;
+pub mod mcp;
 pub mod policies;
 pub mod users;
 pub mod workspace;

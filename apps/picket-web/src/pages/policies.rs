@@ -29,6 +29,7 @@ pub fn PoliciesPage() -> Element {
     let mut p_desc = use_signal(String::new);
     let mut p_cedar = use_signal(|| SAMPLE_CEDAR.to_string());
     let mut p_enabled = use_signal(|| true);
+    let mut nl_prompt = use_signal(String::new);
 
     let mut sim_user_id = use_signal(|| Option::<Uuid>::None);
     let mut sim_asset_id = use_signal(|| Option::<Uuid>::None);
@@ -106,6 +107,43 @@ pub fn PoliciesPage() -> Element {
                             div { class: "pk-field",
                                 label { class: "pk-label", "策略说明" }
                                 input { class: "pk-input", value: "{p_desc}", oninput: move |e| p_desc.set(e.value()), placeholder: "描述此权限策略的业务意图" }
+                            }
+                        }
+                        div { class: "pk-field",
+                            label { class: "pk-label", "自然语言起草 Cedar（自动经静态 Schema 校验，不自动生效）" }
+                            div { style: "display: flex; gap: 8px;",
+                                input {
+                                    class: "pk-input",
+                                    value: "{nl_prompt}",
+                                    oninput: move |e| nl_prompt.set(e.value()),
+                                    placeholder: "例如：允许 AI Agent 在生产环境执行 MCP 只读巡检且需要 JIT 审批工单",
+                                }
+                                button {
+                                    class: "pk-btn",
+                                    onclick: move |_| {
+                                        let prompt = nl_prompt.read().clone();
+                                        spawn(async move {
+                                            match api_client::draft_policy(&prompt).await {
+                                                Ok(draft) => {
+                                                    if p_name.read().trim().is_empty() {
+                                                        p_name.set(draft.suggested_name);
+                                                    }
+                                                    p_cedar.set(draft.cedar_text);
+                                                    if draft.schema_valid {
+                                                        ctx.show_info(format!("已生成并通过 Schema 校验 ({})", draft.generator));
+                                                    } else {
+                                                        ctx.show_error(format!(
+                                                            "草稿校验未通过：{}",
+                                                            draft.validation_error.unwrap_or_default()
+                                                        ));
+                                                    }
+                                                }
+                                                Err(e) => ctx.show_error(e.message),
+                                            }
+                                        });
+                                    },
+                                    "AI 起草"
+                                }
                             }
                         }
                         div { class: "pk-field",

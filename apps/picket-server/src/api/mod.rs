@@ -4,6 +4,7 @@ pub mod audit;
 pub mod auth;
 pub mod command_rules;
 pub mod jit;
+pub mod mcp;
 pub mod policies;
 pub mod sftp;
 pub mod tickets;
@@ -15,7 +16,7 @@ use axum::routing::{delete, get, post, put};
 use crate::state::AppState;
 use crate::ws;
 
-/// Mount all `/api/v1/*` Control Plane, SFTP, Audit, Agent Tunnel, JIT, and WebSocket routes.
+/// Mount all `/api/v1/*` Control Plane, SFTP, Audit, Agent Tunnel, JIT, MCP, and WebSocket routes.
 pub fn router() -> Router<AppState> {
     Router::new()
         // Auth, MFA, OIDC & System CA
@@ -51,6 +52,13 @@ pub fn router() -> Router<AppState> {
             get(jit::list_webhooks).post(jit::create_webhook),
         )
         .route("/webhooks/{id}", delete(jit::delete_webhook))
+        // PAM for AI: Controlled MCP Gateway & Human-in-the-Loop Write Approvals
+        .route("/mcp", post(mcp::mcp_rpc))
+        .route("/mcp/tokens", get(mcp::list_tokens).post(mcp::create_token))
+        .route("/mcp/tokens/{id}", delete(mcp::revoke_token))
+        .route("/mcp/approvals", get(mcp::list_approvals))
+        .route("/mcp/approvals/{id}/approve", post(mcp::approve_write))
+        .route("/mcp/approvals/{id}/deny", post(mcp::deny_write))
         // Assets & Vault-sealed Accounts
         .route(
             "/assets",
@@ -62,7 +70,7 @@ pub fn router() -> Router<AppState> {
             "/assets/{id}/accounts/{account_id}",
             delete(assets::delete_asset_account),
         )
-        // Cedar Policies & Simulator
+        // Cedar Policies, Simulator & NL-to-Cedar Drafting
         .route(
             "/policies",
             get(policies::list_policies).post(policies::create_policy),
@@ -72,6 +80,7 @@ pub fn router() -> Router<AppState> {
             put(policies::update_policy).delete(policies::delete_policy),
         )
         .route("/policies/simulate", post(policies::simulate))
+        .route("/policies/draft", post(mcp::draft_policy))
         // Command Risk Rules
         .route(
             "/command-rules",

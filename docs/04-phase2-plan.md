@@ -162,7 +162,7 @@ flowchart TD
     - `draft_cedar_policy_from_nl`：支持通过可选 OpenAI-compatible 端点（`PICKET_LLM_API_URL` / `PICKET_LLM_API_KEY` / `PICKET_LLM_MODEL`）或内置确定性模板引擎将自然语言权限需求转译为 Cedar 策略草稿，并**强制经过 `validate_policy_source` 静态 Schema 编译校验**返回验证结果（绝不自动生效）。
   - `apps/picket-server/src/api/mcp.rs` + Web 控制台 `/mcp`（AI 代理令牌签发、MCP 写操作待审批队列一键放行/拒绝、Cedar 页「自然语言起草」按钮）。
 - **验收标准**：
-  - [ ] 端到端测试：创建 `ai_agent` 用户并绑定人类 `sponsor_user_id` -> 签发 MCP Token -> 调用 `POST /api/v1/mcp` 的 `tools/list`、`list_authorized_assets`、`ssh_exec_readonly`（成功执行 `uname -a` 并记入 `sessions` + `session_commands`）-> 调用 `ssh_exec_readonly` 传入 `rm -rf /` 被确定性拦截 -> 调用 `ssh_exec_write` 自动进入 `pending_approval`，管理员批准后执行成功！
+  - [x] 端到端测试：创建 `ai_agent` 用户并绑定人类 `sponsor_user_id` -> 签发 MCP Token -> 调用 `POST /api/v1/mcp` 的 `tools/list`、`list_authorized_assets`、`ssh_exec_readonly`（成功执行 `uname -a` 并记入 `sessions` + `session_commands`）-> 调用 `ssh_exec_readonly` 传入 `rm -rf /` 被确定性拦截 -> 调用 `ssh_exec_write` 自动进入 `pending_approval`，管理员批准后执行成功！
 
 ---
 

@@ -4320,7 +4320,24 @@ dependencies = [
 name = "picket-mcp"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "hex",
  "picket-api-types",
+ "picket-audit",
+ "picket-core",
+ "picket-db",
+ "picket-gateway-ssh",
+ "picket-policy",
+ "rand 0.10.5",
+ "reqwest",
+ "russh",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -4357,6 +4374,7 @@ dependencies = [
  "picket-gateway-ssh",
  "picket-iam",
  "picket-jit",
+ "picket-mcp",
  "picket-policy",
  "picket-tunnel",
  "picket-vault",

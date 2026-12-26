@@ -86,6 +86,11 @@ pub fn ConsoleShell(active: String, children: Element) -> Element {
                             "反向穿透代理"
                         }
                         Link {
+                            to: Route::Mcp {},
+                            class: if active == "mcp" { "pk-nav-item active" } else { "pk-nav-item" },
+                            "AI 代理 (MCP)"
+                        }
+                        Link {
                             to: Route::SettingsCa {},
                             class: if active == "ca" { "pk-nav-item active" } else { "pk-nav-item" },
                             "SSH 用户 CA"

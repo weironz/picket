@@ -25,6 +25,7 @@ picket-db.workspace = true
 picket-gateway-ssh.workspace = true
 picket-iam.workspace = true
 picket-jit.workspace = true
+picket-mcp.workspace = true
 picket-policy.workspace = true
 picket-tunnel.workspace = true
 picket-vault.workspace = true

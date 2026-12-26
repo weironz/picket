@@ -11,6 +11,7 @@ use picket_db::{
 use picket_gateway_ssh::{ActiveSessionRegistry, SshGatewayDeps, UpstreamConnector};
 use picket_iam::{IamService, OidcClient, ensure_bootstrap_admin};
 use picket_jit::{JitService, WebhookNotifier};
+use picket_mcp::McpGatewayService;
 use picket_policy::PolicyEvaluator;
 use picket_tunnel::AgentTunnelRegistry;
 use picket_vault::VaultService;
@@ -39,11 +40,12 @@ pub struct AppState {
     pub registry: ActiveSessionRegistry,
     pub tunnel_registry: AgentTunnelRegistry,
     pub jit: JitService,
+    pub mcp: McpGatewayService,
     pub upstream: UpstreamConnector,
 }
 
 impl AppState {
-    /// Initialize all Picket subsystems (PostgreSQL + migrations + Vault + SSH/X.509 CA + IAM + Cedar + Audit + Tunnel + JIT + Gateway).
+    /// Initialize all Picket subsystems (PostgreSQL + migrations + Vault + SSH/X.509 CA + IAM + Cedar + Audit + Tunnel + JIT + MCP + Gateway).
     pub async fn init(config: &PicketConfig) -> Result<Self, AppError> {
         let database_url = config.database_url.as_deref().ok_or_else(|| {
             AppError::Config("DATABASE_URL is required to start picket-server".into())
@@ -101,6 +103,14 @@ impl AppState {
         );
         let upstream = UpstreamConnector::new(repo.clone(), vault.clone(), ssh_ca.clone())
             .with_tunnel_registry(tunnel_registry.clone());
+        let mcp = McpGatewayService::new(
+            config.node_id.clone(),
+            pool.clone(),
+            repo.clone(),
+            policy_evaluator.clone(),
+            risk_matcher.clone(),
+            upstream.clone(),
+        );
 
         // Background worker: periodically purge expired one-time connection tickets, user sessions, and JIT approvals.
         let purge_tickets = ticket_store.clone();
@@ -145,6 +155,7 @@ impl AppState {
             registry,
             tunnel_registry,
             jit,
+            mcp,
             upstream,
         })
     }
