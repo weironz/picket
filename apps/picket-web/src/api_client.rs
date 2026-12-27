@@ -29,12 +29,22 @@ async fn request_json<T: DeserializeOwned>(
     };
 
     let script = format!(
-        "const r = await window.PicketBridge.apiRequest({method_js}, {url_js}, {body_js}); return r;"
+        r#"const opts = {{ method: {method_js}, credentials: "same-origin", headers: {{ "Accept": "application/json" }} }};
+const payload = {body_js};
+if (payload !== null && payload !== undefined) {{
+  opts.headers["Content-Type"] = "application/json";
+  opts.body = JSON.stringify(payload);
+}}
+const resp = await fetch({url_js}, opts);
+const text = await resp.text();
+let json = null;
+try {{ json = text ? JSON.parse(text) : null; }} catch (_) {{}}
+return {{ ok: resp.ok, status: resp.status, text, json }};"#
     );
 
     let val: serde_json::Value = document::eval(&script).await.map_err(|e| ApiClientError {
         status: 0,
-        message: format!("JS bridge error: {e:?}"),
+        message: format!("网络请求异常: {e:?}"),
     })?;
 
     let ok = val
@@ -76,11 +86,13 @@ async fn request_text(method: &str, url: &str) -> Result<String, ApiClientError>
     let method_js = serde_json::to_string(method).unwrap_or_else(|_| "\"GET\"".into());
     let url_js = serde_json::to_string(url).unwrap_or_else(|_| "\"/\"".into());
     let script = format!(
-        "const r = await window.PicketBridge.apiRequest({method_js}, {url_js}, null); return r;"
+        r#"const resp = await fetch({url_js}, {{ method: {method_js}, credentials: "same-origin" }});
+const text = await resp.text();
+return {{ ok: resp.ok, status: resp.status, text }};"#
     );
     let val: serde_json::Value = document::eval(&script).await.map_err(|e| ApiClientError {
         status: 0,
-        message: format!("JS bridge error: {e:?}"),
+        message: format!("网络请求异常: {e:?}"),
     })?;
     let ok = val
         .get("ok")
@@ -587,7 +599,11 @@ pub async fn delete_passkey(id: Uuid) -> Result<serde_json::Value, ApiClientErro
 
 pub async fn register_passkey_browser(label: &str) -> Result<PasskeyCredentialDto, ApiClientError> {
     let label_js = serde_json::to_string(label).unwrap_or_else(|_| "\"Passkey\"".into());
-    let script = format!("return await window.PicketBridge.registerPasskey({label_js});");
+    let script = format!(
+        "for (let i = 0; i < 100 && !window.PicketBridge; i++) await new Promise(r => setTimeout(r, 50)); \
+         if (!window.PicketBridge) return {{ ok: false, error: '浏览器桥接脚本尚未加载完成，请稍后重试' }}; \
+         return await window.PicketBridge.registerPasskey({label_js});"
+    );
     let val = document::eval(&script).await.map_err(|e| ApiClientError {
         status: 0,
         message: format!("JS 桥接调用失败: {e}"),
@@ -610,7 +626,11 @@ pub async fn register_passkey_browser(label: &str) -> Result<PasskeyCredentialDt
 
 pub async fn login_passkey_browser(username: &str) -> Result<LoginResponse, ApiClientError> {
     let user_js = serde_json::to_string(username).unwrap_or_else(|_| "\"\"".into());
-    let script = format!("return await window.PicketBridge.loginPasskey({user_js});");
+    let script = format!(
+        "for (let i = 0; i < 100 && !window.PicketBridge; i++) await new Promise(r => setTimeout(r, 50)); \
+         if (!window.PicketBridge) return {{ ok: false, error: '浏览器桥接脚本尚未加载完成，请稍后重试' }}; \
+         return await window.PicketBridge.loginPasskey({user_js});"
+    );
     let val = document::eval(&script).await.map_err(|e| ApiClientError {
         status: 0,
         message: format!("JS 桥接调用失败: {e}"),

@@ -18,10 +18,28 @@ use crate::state::AppState;
 
 const SESSION_MAX_AGE_SECS: i64 = 12 * 3600;
 
+fn should_set_secure_cookie(
+    state: &AppState,
+    headers: &HeaderMap,
+    req_https: Option<axum::Extension<crate::RequestIsHttps>>,
+) -> bool {
+    if let Some(axum::Extension(crate::RequestIsHttps(is_https))) = req_https {
+        if is_https {
+            return true;
+        }
+        return headers
+            .get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|p| p.eq_ignore_ascii_case("https"));
+    }
+    state.cookie_secure
+}
+
 /// `POST /api/v1/auth/login`
 pub async fn login(
     State(state): State<AppState>,
     ClientIp(client_ip): ClientIp,
+    req_https: Option<axum::Extension<crate::RequestIsHttps>>,
     headers: HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<Response> {
@@ -41,12 +59,13 @@ pub async fn login(
         )
         .await?;
 
+    let secure_cookie = should_set_secure_cookie(&state, &headers, req_https);
     let mut resp_headers = HeaderMap::new();
     attach_set_cookie(
         &mut resp_headers,
         build_session_cookie_header(
             &outcome.raw_session_token,
-            state.cookie_secure,
+            secure_cookie,
             SESSION_MAX_AGE_SECS,
         ),
     );
@@ -64,14 +83,17 @@ pub async fn login(
 pub async fn logout(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
+    req_https: Option<axum::Extension<crate::RequestIsHttps>>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
     state.iam.revoke_session_by_id(user.session_id).await?;
-    let mut headers = HeaderMap::new();
+    let secure_cookie = should_set_secure_cookie(&state, &headers, req_https);
+    let mut resp_headers = HeaderMap::new();
     attach_set_cookie(
-        &mut headers,
-        build_clear_session_cookie_header(state.cookie_secure),
+        &mut resp_headers,
+        build_clear_session_cookie_header(secure_cookie),
     );
-    Ok((headers, Json(serde_json::json!({ "ok": true }))).into_response())
+    Ok((resp_headers, Json(serde_json::json!({ "ok": true }))).into_response())
 }
 
 /// `GET /api/v1/auth/me`
@@ -136,6 +158,7 @@ pub struct OidcCallbackQuery {
 pub async fn oidc_callback(
     State(state): State<AppState>,
     ClientIp(client_ip): ClientIp,
+    req_https: Option<axum::Extension<crate::RequestIsHttps>>,
     headers: HeaderMap,
     Query(query): Query<OidcCallbackQuery>,
 ) -> ApiResult<Response> {
@@ -156,10 +179,11 @@ pub async fn oidc_callback(
         .create_web_session(user.id, !user.totp_enabled, &client_ip, user_agent)
         .await?;
 
+    let secure_cookie = should_set_secure_cookie(&state, &headers, req_https);
     let mut resp_headers = HeaderMap::new();
     attach_set_cookie(
         &mut resp_headers,
-        build_session_cookie_header(&raw_token, state.cookie_secure, SESSION_MAX_AGE_SECS),
+        build_session_cookie_header(&raw_token, secure_cookie, SESSION_MAX_AGE_SECS),
     );
     Ok((resp_headers, Redirect::temporary("/workspace")).into_response())
 }
@@ -229,6 +253,7 @@ pub async fn passkey_login_start(
 pub async fn passkey_login_finish(
     State(state): State<AppState>,
     ClientIp(client_ip): ClientIp,
+    req_https: Option<axum::Extension<crate::RequestIsHttps>>,
     headers: HeaderMap,
     Json(req): Json<picket_api_types::PasskeyLoginFinishRequest>,
 ) -> ApiResult<impl IntoResponse> {
@@ -242,9 +267,9 @@ pub async fn passkey_login_finish(
         .finish_login(&state.iam, &req, &client_ip, &user_agent)
         .await?;
 
+    let secure_cookie = should_set_secure_cookie(&state, &headers, req_https);
     let mut resp_headers = HeaderMap::new();
-    let cookie =
-        build_session_cookie_header(&outcome.raw_session_token, state.cookie_secure, 43200);
+    let cookie = build_session_cookie_header(&outcome.raw_session_token, secure_cookie, 43200);
     attach_set_cookie(&mut resp_headers, cookie);
 
     Ok((
@@ -459,6 +484,7 @@ pub async fn oidc_provider_login(
 pub async fn oidc_provider_callback(
     State(state): State<AppState>,
     ClientIp(client_ip): ClientIp,
+    req_https: Option<axum::Extension<crate::RequestIsHttps>>,
     headers: HeaderMap,
     axum::extract::Path(provider_id): axum::extract::Path<uuid::Uuid>,
     Query(query): Query<OidcCallbackQuery>,
@@ -500,10 +526,11 @@ pub async fn oidc_provider_callback(
         })
         .await;
 
+    let secure_cookie = should_set_secure_cookie(&state, &headers, req_https);
     let mut resp_headers = HeaderMap::new();
     attach_set_cookie(
         &mut resp_headers,
-        build_session_cookie_header(&raw_token, state.cookie_secure, SESSION_MAX_AGE_SECS),
+        build_session_cookie_header(&raw_token, secure_cookie, SESSION_MAX_AGE_SECS),
     );
     Ok((resp_headers, Redirect::temporary("/workspace")).into_response())
 }

@@ -40,10 +40,9 @@ fn App() -> Element {
         toast_seq,
     });
 
-    // Hydrate existing HttpOnly session cookie on initial load.
+    // Hydrate existing HttpOnly session cookie on initial load (native fetch needs no bridge wait).
     use_effect(move || {
         spawn(async move {
-            let _ = document::eval("await new Promise(r => setTimeout(r, 40));").await;
             if let Ok(resp) = api_client::me().await {
                 current_user.set(resp.user);
                 mfa_required.set(resp.mfa_required);

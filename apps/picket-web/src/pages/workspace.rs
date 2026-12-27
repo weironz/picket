@@ -29,6 +29,9 @@ pub fn WorkspacePage() -> Element {
     let mut tab_seq = use_signal(|| 0_u64);
 
     use_effect(move || {
+        if ctx.current_user.read().is_none() {
+            return;
+        }
         spawn(async move {
             match api_client::list_assets().await {
                 Ok(list) => assets.set(list),

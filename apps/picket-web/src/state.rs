@@ -44,7 +44,31 @@ pub fn ConsoleShell(active: String, children: Element) -> Element {
     let mut ctx = use_context::<AppContext>();
     let navigator = use_navigator();
 
+    let auth_checked = *ctx.auth_checked.read();
     let user = ctx.current_user.read().clone();
+
+    use_effect(move || {
+        if *ctx.auth_checked.read() && ctx.current_user.read().is_none() {
+            navigator.replace(Route::Login {});
+        }
+    });
+
+    if !auth_checked {
+        return rsx! {
+            div { class: "pk-login-wrap",
+                div { style: "color: var(--text-secondary);", "正在校验登录会话..." }
+            }
+        };
+    }
+
+    if user.is_none() {
+        return rsx! {
+            div { class: "pk-login-wrap",
+                div { style: "color: var(--text-secondary);", "未检测到有效登录态，正在跳转至登录页..." }
+            }
+        };
+    }
+
     let is_admin = user
         .as_ref()
         .is_some_and(|u| matches!(u.role, UserRole::Admin));

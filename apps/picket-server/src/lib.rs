@@ -25,6 +25,10 @@ use tracing::{error, info};
 
 pub use state::AppState;
 
+/// Request extension injected by HTTP/HTTPS listeners so auth cookies set `Secure` accurately per transport.
+#[derive(Debug, Clone, Copy)]
+pub struct RequestIsHttps(pub bool);
+
 /// Build the full Axum HTTP + WebSocket router (REST API, WebSocket SSH/Watch, Streaming SFTP, Health, Embedded Web UI).
 pub fn build_router(state: AppState) -> Router {
     let role = state.role;
@@ -128,7 +132,7 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
             .unwrap_or_else(|| "0.0.0.0:9443".to_string())
             .parse()?;
         let https_listener = TcpListener::bind(https_bind).await?;
-        let https_app = app.clone();
+        let https_app = app.clone().layer(axum::Extension(RequestIsHttps(true)));
         info!(%https_bind, "picket-server pure-Rust HTTPS (rustls) listening");
         tokio::spawn(async move {
             if let Err(err) =
@@ -139,6 +143,7 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
         });
     }
 
+    let http_app = app.layer(axum::Extension(RequestIsHttps(false)));
     let listener = TcpListener::bind(config.http_bind).await?;
 
     info!(
@@ -154,7 +159,7 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
 
     axum::serve(
         listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
+        http_app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
     .await?;
