@@ -16,15 +16,21 @@ pub fn extract_session_token(headers: &HeaderMap) -> Option<String> {
         }
     }
 
-    let cookie_header = headers.get(COOKIE)?.to_str().ok()?;
-    for part in cookie_header.split(';') {
-        let mut kv = part.trim().splitn(2, '=');
-        if let (Some(k), Some(v)) = (kv.next(), kv.next())
-            && k.trim() == SESSION_COOKIE_NAME
-        {
-            let trimmed = v.trim();
-            if !trimmed.is_empty() {
-                return Some(trimmed.to_string());
+    // RFC 9113 §8.2.3: HTTP/2 clients (e.g. Chrome over HTTPS) may split multiple cookies
+    // across separate `cookie:` header frames, so we must iterate `get_all(COOKIE)`.
+    for raw_header in headers.get_all(COOKIE) {
+        let Ok(cookie_header) = raw_header.to_str() else {
+            continue;
+        };
+        for part in cookie_header.split(';') {
+            let mut kv = part.trim().splitn(2, '=');
+            if let (Some(k), Some(v)) = (kv.next(), kv.next())
+                && k.trim() == SESSION_COOKIE_NAME
+            {
+                let trimmed = v.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
             }
         }
     }
@@ -64,4 +70,23 @@ pub fn extract_client_ip(headers: &HeaderMap, fallback: &str) -> String {
         }
     }
     fallback.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_session_token_across_multiple_http2_cookie_headers() {
+        let mut headers = HeaderMap::new();
+        headers.append(COOKIE, HeaderValue::from_static("other_app=abc123"));
+        headers.append(
+            COOKIE,
+            HeaderValue::from_static("theme=dark; picket_session=tok_h2_999"),
+        );
+        assert_eq!(
+            extract_session_token(&headers).as_deref(),
+            Some("tok_h2_999")
+        );
+    }
 }
