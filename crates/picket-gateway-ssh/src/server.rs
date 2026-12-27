@@ -42,25 +42,80 @@ pub struct SshGatewayDeps {
     pub registry: ActiveSessionRegistry,
 }
 
+/// Build a `russh::Preferred` KEX algorithm list honoring Picket's Post-Quantum Cryptography policy:
+/// - `"default"`: classical ECDH/DH algorithms only (legacy compatibility)
+/// - `"preferred"`: hybrid ML-KEM (`mlkem768x25519-sha256`, `mlkem768nistp256-sha256`, `mlkem1024nistp384-sha384`) first with classical fallback
+/// - `"required"`: hybrid ML-KEM algorithms strictly required (rejects classical-only peers)
+#[must_use]
+pub fn pqc_preferred_kex(mode: &str) -> russh::Preferred {
+    use russh::kex;
+    let mut pref = russh::Preferred::default();
+    let kex_list: Vec<kex::Name> = match mode.trim().to_ascii_lowercase().as_str() {
+        "default" | "off" | "classical" => vec![
+            kex::CURVE25519,
+            kex::ECDH_SHA2_NISTP256,
+            kex::ECDH_SHA2_NISTP384,
+            kex::DH_GEX_SHA256,
+            kex::DH_G14_SHA256,
+        ],
+        "required" | "strict" => vec![
+            kex::MLKEM768X25519_SHA256,
+            kex::MLKEM768NISTP256_SHA256,
+            kex::MLKEM1024NISTP384_SHA384,
+        ],
+        _ => vec![
+            kex::MLKEM768X25519_SHA256,
+            kex::MLKEM768NISTP256_SHA256,
+            kex::MLKEM1024NISTP384_SHA384,
+            kex::CURVE25519,
+            kex::ECDH_SHA2_NISTP256,
+            kex::DH_G14_SHA256,
+        ],
+    };
+    pref.kex = std::borrow::Cow::Owned(kex_list);
+    pref
+}
+
+/// Return the ordered list of SSH KEX algorithm names active for a given PQC mode.
+#[must_use]
+pub fn pqc_kex_algorithm_names(mode: &str) -> Vec<String> {
+    pqc_preferred_kex(mode)
+        .kex
+        .iter()
+        .map(|n| n.as_ref().to_string())
+        .collect()
+}
+
 /// Transparent SSH/SFTP server accepting native OpenSSH (`ssh`, `scp`, `sftp`) connections.
 #[derive(Clone)]
 pub struct SshGatewayServer {
     deps: SshGatewayDeps,
+    pqc_mode: String,
 }
 
 impl SshGatewayServer {
     #[must_use]
-    pub const fn new(deps: SshGatewayDeps) -> Self {
-        Self { deps }
+    pub fn new(deps: SshGatewayDeps) -> Self {
+        Self {
+            deps,
+            pqc_mode: "preferred".to_string(),
+        }
     }
 
-    /// Build a DoS-hardened `russh::server::Config` using Picket's internal SSH Host CA keypair.
+    #[must_use]
+    pub fn with_pqc_mode(mut self, mode: impl Into<String>) -> Self {
+        self.pqc_mode = mode.into();
+        self
+    }
+
+    /// Build a DoS-hardened `russh::server::Config` using Picket's internal SSH Host CA keypair and PQC KEX policy.
     pub async fn build_server_config(&self) -> Arc<server::Config> {
         let host_key = self.deps.ssh_ca.gateway_host_key().await;
         let mut cfg = server::Config::default();
         cfg.inactivity_timeout = Some(Duration::from_secs(1800));
         cfg.auth_rejection_time = Duration::from_secs(1);
         cfg.auth_rejection_time_initial = Some(Duration::from_millis(100));
+        cfg.preferred = pqc_preferred_kex(&self.pqc_mode);
         cfg.keys = vec![host_key];
         Arc::new(cfg)
     }

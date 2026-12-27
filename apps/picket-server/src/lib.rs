@@ -93,7 +93,13 @@ pub async fn run_server(config: PicketConfig) -> Result<(), Box<dyn std::error::
 
     if matches!(config.role, NodeRole::All | NodeRole::Gateway) {
         let ssh_bind = config.ssh_bind;
-        let gateway = SshGatewayServer::new(state.ssh_gateway_deps());
+        let pqc_mode = api::pqc::load_global_pqc_mode(&state).await;
+        info!(
+            pqc_mode = pqc_mode.as_str(),
+            "configured SSH gateway PQC KEX policy"
+        );
+        let gateway =
+            SshGatewayServer::new(state.ssh_gateway_deps()).with_pqc_mode(pqc_mode.as_str());
         tokio::spawn(async move {
             if let Err(err) = gateway.run_on_addr(ssh_bind).await {
                 error!(%ssh_bind, error = %err, "native SSH gateway terminated unexpectedly");

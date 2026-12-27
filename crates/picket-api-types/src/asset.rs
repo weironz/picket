@@ -4,6 +4,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::PqcMode;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetProtocol {
@@ -12,6 +14,7 @@ pub enum AssetProtocol {
     Mysql,
     Redis,
     Rdp,
+    Vnc,
     K8s,
 }
 
@@ -24,6 +27,7 @@ impl AssetProtocol {
             Self::Mysql => "mysql",
             Self::Redis => "redis",
             Self::Rdp => "rdp",
+            Self::Vnc => "vnc",
             Self::K8s => "k8s",
         }
     }
@@ -109,6 +113,10 @@ pub struct AssetDto {
     pub agent_id: Option<Uuid>,
     pub env: AssetEnv,
     pub host_key_fingerprint: Option<String>,
+    #[serde(default)]
+    pub has_custom_ca: bool,
+    #[serde(default)]
+    pub pqc_mode: PqcMode,
     pub tags: BTreeMap<String, String>,
     pub accounts: Vec<AssetAccountDto>,
     pub created_at: DateTime<Utc>,
@@ -129,6 +137,10 @@ pub struct CreateAssetRequest {
     #[serde(default = "default_env")]
     pub env: AssetEnv,
     pub host_key_fingerprint: Option<String>,
+    #[serde(default)]
+    pub custom_ca_pem: Option<String>,
+    #[serde(default)]
+    pub pqc_mode: PqcMode,
     #[serde(default)]
     pub tags: BTreeMap<String, String>,
 }

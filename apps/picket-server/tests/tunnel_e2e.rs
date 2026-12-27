@@ -223,6 +223,8 @@ async fn reverse_tunnel_enrollment_ssh_penetration_cidr_guard_and_revocation() {
             agent_id: Some(enrolled.agent.id),
             env: AssetEnv::Dev,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: Default::default(),
         })
         .send()

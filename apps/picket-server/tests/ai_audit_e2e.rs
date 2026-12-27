@@ -120,6 +120,8 @@ async fn ai_offline_risk_analyzer_scores_high_risk_scrubs_secrets_and_persists()
             agent_id: None,
             env: AssetEnv::Prod,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: Default::default(),
         })
         .send()

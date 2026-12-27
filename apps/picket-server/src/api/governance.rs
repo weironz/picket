@@ -367,6 +367,7 @@ fn parse_assets_csv(csv_text: &str) -> Result<Vec<CreateAssetRequest>, ApiError>
             "redis" => AssetProtocol::Redis,
             "k8s" | "kubernetes" => AssetProtocol::K8s,
             "rdp" => AssetProtocol::Rdp,
+            "vnc" => AssetProtocol::Vnc,
             _ => AssetProtocol::Ssh,
         };
         let default_port = match protocol {
@@ -375,6 +376,7 @@ fn parse_assets_csv(csv_text: &str) -> Result<Vec<CreateAssetRequest>, ApiError>
             AssetProtocol::Redis => 6379,
             AssetProtocol::K8s => 6443,
             AssetProtocol::Rdp => 3389,
+            AssetProtocol::Vnc => 5900,
             AssetProtocol::Ssh => 22,
         };
         let port = cols
@@ -401,6 +403,8 @@ fn parse_assets_csv(csv_text: &str) -> Result<Vec<CreateAssetRequest>, ApiError>
             agent_id: None,
             env,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: BTreeMap::new(),
         });
     }

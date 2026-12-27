@@ -70,10 +70,15 @@ pub async fn create_asset(
 
     let id = new_id_v7();
     let tags_json = serde_json::to_value(&req.tags).unwrap_or_else(|_| serde_json::json!({}));
+    let custom_ca_pem = req
+        .custom_ca_pem
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let row = sqlx::query_as::<_, AssetRow>(
         "INSERT INTO assets \
-         (id, name, protocol, host, port, auth_mode, agent_id, host_key_fingerprint, tags, env) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
+         (id, name, protocol, host, port, auth_mode, agent_id, host_key_fingerprint, custom_ca_pem, pqc_mode, tags, env) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
          RETURNING *",
     )
     .bind(id)
@@ -84,6 +89,8 @@ pub async fn create_asset(
     .bind(req.auth_mode.as_str())
     .bind(req.agent_id)
     .bind(req.host_key_fingerprint.as_deref())
+    .bind(custom_ca_pem)
+    .bind(req.pqc_mode.as_str())
     .bind(tags_json)
     .bind(req.env.as_str())
     .fetch_one(&state.pool)
@@ -301,6 +308,7 @@ pub(crate) fn asset_row_to_dto(row: &AssetRow, accounts: Vec<AssetAccountDto>) -
             "redis" => AssetProtocol::Redis,
             "k8s" => AssetProtocol::K8s,
             "rdp" => AssetProtocol::Rdp,
+            "vnc" => AssetProtocol::Vnc,
             _ => AssetProtocol::Ssh,
         },
         host: row.host.clone(),
@@ -316,6 +324,11 @@ pub(crate) fn asset_row_to_dto(row: &AssetRow, accounts: Vec<AssetAccountDto>) -
             _ => AssetEnv::Dev,
         },
         host_key_fingerprint: row.host_key_fingerprint.clone(),
+        has_custom_ca: row
+            .custom_ca_pem
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty()),
+        pqc_mode: picket_api_types::PqcMode::parse(&row.pqc_mode),
         tags,
         accounts,
         created_at: row.created_at,

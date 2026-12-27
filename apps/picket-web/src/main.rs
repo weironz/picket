@@ -40,9 +40,10 @@ fn App() -> Element {
         toast_seq,
     });
 
-    // Hydrate existing HttpOnly session cookie on initial load (native fetch needs no bridge wait).
+    // Hydrate theme preference and existing HttpOnly session cookie on initial load.
     use_effect(move || {
         spawn(async move {
+            let _ = document::eval("window.PicketTheme && window.PicketTheme.apply();").await;
             if let Ok(resp) = api_client::me().await {
                 current_user.set(resp.user);
                 mfa_required.set(resp.mfa_required);

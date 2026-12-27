@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 use crate::pages::agents::AgentsPage;
+use crate::pages::appearance::AppearancePage;
 use crate::pages::approvals::ApprovalsPage;
 use crate::pages::assets::{AssetsPage, SettingsCaPage};
 use crate::pages::audit::{AuditHistoryPage, AuditLivePage, AuditSessionReplayPage};
@@ -14,6 +15,7 @@ use crate::pages::rdp_desktop::RdpDesktopPage;
 use crate::pages::sql_workbench::SqlWorkbenchPage;
 use crate::pages::sso::SsoSettingsPage;
 use crate::pages::users::UsersPage;
+use crate::pages::vnc_desktop::VncDesktopPage;
 use crate::pages::web_apps::WebAppsPage;
 use crate::pages::workspace::WorkspacePage;
 
@@ -36,6 +38,8 @@ pub enum Route {
     K8sTerminal { asset_id: String },
     #[route("/rdp/:asset_id/:account_id")]
     RdpDesktop { asset_id: String, account_id: String },
+    #[route("/vnc/:asset_id/:account_id")]
+    VncDesktop { asset_id: String, account_id: String },
     #[route("/assets")]
     Assets {},
     #[route("/agents")]
@@ -44,6 +48,8 @@ pub enum Route {
     Approvals {},
     #[route("/mcp")]
     Mcp {},
+    #[route("/settings/appearance")]
+    SettingsAppearance {},
     #[route("/settings/ca")]
     SettingsCa {},
     #[route("/settings/sso")]
@@ -115,6 +121,11 @@ fn RdpDesktop(asset_id: String, account_id: String) -> Element {
 }
 
 #[component]
+fn VncDesktop(asset_id: String, account_id: String) -> Element {
+    rsx! { VncDesktopPage { asset_id, account_id } }
+}
+
+#[component]
 fn Assets() -> Element {
     rsx! { AssetsPage {} }
 }
@@ -132,6 +143,11 @@ fn Approvals() -> Element {
 #[component]
 fn Mcp() -> Element {
     rsx! { McpPage {} }
+}
+
+#[component]
+fn SettingsAppearance() -> Element {
+    rsx! { AppearancePage {} }
 }
 
 #[component]

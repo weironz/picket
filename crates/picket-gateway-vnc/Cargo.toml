@@ -1,0 +1,25 @@
+[package]
+name = "picket-gateway-vnc"
+description = "Pure-Rust Zero-Trust VNC (RFB 3.3/3.8) gateway with Vault DES auth injection and tunnel routing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+des.workspace = true
+picket-core.workspace = true
+picket-db.workspace = true
+picket-policy.workspace = true
+picket-tunnel.workspace = true
+picket-vault.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true

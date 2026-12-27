@@ -1,6 +1,6 @@
-# Picket Production One-Click Deployment Stack (Zero-Redis Architecture)
+# Picket Production One-Click Deployment Stack (Zero-Redis + Pure-Rust RustFS S3 Storage)
 # Usage:
-#   cp .env.example .env   # Fill in strong POSTGRES_PASSWORD and 64-hex PICKET_MASTER_KEY
+#   cp .env.example .env   # Fill in strong POSTGRES_PASSWORD, RUSTFS_SECRET_KEY and 64-hex PICKET_MASTER_KEY
 #   just prod-up           # Or: docker compose up -d --build
 
 name: picket
@@ -26,6 +26,30 @@ services:
       retries: 5
       start_period: 10s
 
+  # Pure-Rust S3-compatible object storage (Apache-2.0) for session recordings & replay frames
+  rustfs:
+    image: rustfs/rustfs:latest
+    restart: always
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-picket_rustfs}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-picket_rustfs_secret_change_me}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+    volumes:
+      - picket_rustfs_data:/data
+    networks:
+      - picket-internal
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   picket-server:
     image: ${PICKET_IMAGE:-ghcr.io/weironz/picket:latest}
     build:
@@ -35,6 +59,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      rustfs:
+        condition: service_healthy
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-picket}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-picket}
       PICKET_MASTER_KEY: ${PICKET_MASTER_KEY:?PICKET_MASTER_KEY (64-char hex) must be configured in .env}
@@ -42,13 +68,13 @@ services:
       PICKET_ROLE: ${PICKET_ROLE:-all}
       PICKET_HTTP_BIND: "0.0.0.0:8443"
       PICKET_SSH_BIND: "0.0.0.0:2222"
-      PICKET_STORAGE_BACKEND: ${PICKET_STORAGE_BACKEND:-local}
+      PICKET_STORAGE_BACKEND: ${PICKET_STORAGE_BACKEND:-s3}
       PICKET_LOCAL_RECORDING_DIR: "/var/lib/picket/recordings"
-      PICKET_S3_ENDPOINT: ${PICKET_S3_ENDPOINT:-}
+      PICKET_S3_ENDPOINT: ${PICKET_S3_ENDPOINT:-http://rustfs:9000}
       PICKET_S3_REGION: ${PICKET_S3_REGION:-us-east-1}
-      PICKET_S3_BUCKET: ${PICKET_S3_BUCKET:-}
-      PICKET_S3_ACCESS_KEY: ${PICKET_S3_ACCESS_KEY:-}
-      PICKET_S3_SECRET_KEY: ${PICKET_S3_SECRET_KEY:-}
+      PICKET_S3_BUCKET: ${PICKET_S3_BUCKET:-picket-recordings}
+      PICKET_S3_ACCESS_KEY: ${PICKET_S3_ACCESS_KEY:-${RUSTFS_ACCESS_KEY:-picket_rustfs}}
+      PICKET_S3_SECRET_KEY: ${PICKET_S3_SECRET_KEY:-${RUSTFS_SECRET_KEY:-picket_rustfs_secret_change_me}}
       PICKET_INIT_ADMIN_USER: ${PICKET_INIT_ADMIN_USER:-admin}
       PICKET_INIT_ADMIN_PASSWORD: ${PICKET_INIT_ADMIN_PASSWORD:-}
       RUST_LOG: ${RUST_LOG:-info,picket=info}
@@ -73,14 +99,15 @@ services:
       start_period: 15s
 
 networks:
-  # PostgreSQL is strictly isolated inside picket-internal with no host port exposure
+  # PostgreSQL & RustFS are strictly isolated inside picket-internal with no host port exposure
   picket-internal:
     driver: bridge
     internal: true
-  # Allows picket-server to accept client traffic and reach target assets / OIDC providers
+  # Allows picket-server to accept client traffic and reach target assets / OIDC / LDAP / Vault providers
   picket-egress:
     driver: bridge
 
 volumes:
   picket_pgdata:
+  picket_rustfs_data:
   picket_data:

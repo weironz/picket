@@ -204,6 +204,21 @@ pub fn WorkspacePage() -> Element {
                                                                 }
                                                             }
                                                         }
+                                                    } else if proto == picket_api_types::AssetProtocol::Vnc {
+                                                        for acc in asset.accounts.iter() {
+                                                            {
+                                                                let aid = asset.id.to_string();
+                                                                let acc_id = acc.id.to_string();
+                                                                rsx! {
+                                                                    Link {
+                                                                        key: "{acc.id}",
+                                                                        to: crate::router::Route::VncDesktop { asset_id: aid, account_id: acc_id },
+                                                                        class: "pk-btn pk-btn-primary pk-btn-sm",
+                                                                        "VNC 桌面 ({acc.os_username})"
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
                                                     } else if proto == picket_api_types::AssetProtocol::Postgres || proto == picket_api_types::AssetProtocol::Mysql {
                                                         Link {
                                                             to: crate::router::Route::SqlWorkbench {},

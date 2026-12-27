@@ -15,6 +15,7 @@ pub enum SessionClientSource {
     NativeMysql,
     NativeRedis,
     K8sProxy,
+    WebVnc,
 }
 
 impl SessionClientSource {
@@ -28,6 +29,7 @@ impl SessionClientSource {
             Self::NativeMysql => "native_mysql",
             Self::NativeRedis => "native_redis",
             Self::K8sProxy => "k8s_proxy",
+            Self::WebVnc => "web_vnc",
         }
     }
 }

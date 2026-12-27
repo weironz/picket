@@ -234,6 +234,8 @@ async fn zero_trust_web_app_proxy_and_k8s_verb_audit_cert_e2e() {
             agent_id: None,
             env: AssetEnv::Prod,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: BTreeMap::new(),
         })
         .send()

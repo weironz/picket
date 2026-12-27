@@ -244,6 +244,8 @@ async fn picket_cli_tsh_parity_kube_db_apps_and_proxy_e2e() {
             agent_id: None,
             env: AssetEnv::Prod,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: BTreeMap::new(),
         })
         .send()
@@ -283,6 +285,8 @@ async fn picket_cli_tsh_parity_kube_db_apps_and_proxy_e2e() {
             agent_id: None,
             env: AssetEnv::Prod,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: BTreeMap::new(),
         })
         .send()
@@ -320,6 +324,8 @@ async fn picket_cli_tsh_parity_kube_db_apps_and_proxy_e2e() {
             agent_id: None,
             env: AssetEnv::Staging,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: BTreeMap::new(),
         })
         .send()
@@ -357,6 +363,8 @@ async fn picket_cli_tsh_parity_kube_db_apps_and_proxy_e2e() {
             agent_id: None,
             env: AssetEnv::Dev,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: BTreeMap::new(),
         })
         .send()

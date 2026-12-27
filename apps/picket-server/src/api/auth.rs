@@ -48,7 +48,7 @@ pub async fn login(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("unknown");
 
-    let outcome = state
+    let outcome = match state
         .iam
         .login_password(
             &req.username,
@@ -57,7 +57,31 @@ pub async fn login(
             &client_ip,
             user_agent,
         )
-        .await?;
+        .await
+    {
+        Ok(o) => o,
+        Err(local_err) => {
+            if let Some(ldap_user) =
+                crate::api::ldap::try_ldap_login_fallback(&state, &req.username, &req.password)
+                    .await
+            {
+                let mfa_required = ldap_user.totp_enabled;
+                let (raw_session_token, expires_at) = state
+                    .iam
+                    .create_web_session(ldap_user.id, !mfa_required, &client_ip, user_agent)
+                    .await?;
+                let user = state.iam.user_row_to_dto(&ldap_user).await?;
+                picket_iam::LoginOutcome {
+                    user,
+                    raw_session_token,
+                    expires_at,
+                    mfa_required,
+                }
+            } else {
+                return Err(ApiError(local_err));
+            }
+        }
+    };
 
     let secure_cookie = should_set_secure_cookie(&state, &headers, req_https);
     let mut resp_headers = HeaderMap::new();

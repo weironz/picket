@@ -119,6 +119,8 @@ async fn picket_cli_login_whoami_ls_request_agents_and_ssh_print_e2e() {
             agent_id: None,
             env: AssetEnv::Prod,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: Default::default(),
         })
         .send()

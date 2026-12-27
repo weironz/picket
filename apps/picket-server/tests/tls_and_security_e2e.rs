@@ -212,6 +212,8 @@ async fn pure_rust_https_pg_sslmode_require_and_agent_fingerprint_pinning() {
             agent_id: None,
             env: AssetEnv::Dev,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: Default::default(),
         })
         .send()

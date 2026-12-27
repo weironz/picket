@@ -158,6 +158,8 @@ async fn short_lived_client_ssh_cert_and_real_oidc_sso_flow_e2e() {
             agent_id: None,
             env: AssetEnv::Dev,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: BTreeMap::new(),
         })
         .send()

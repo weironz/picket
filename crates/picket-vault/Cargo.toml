@@ -11,11 +11,16 @@ workspace = true
 
 [dependencies]
 chacha20poly1305.workspace = true
+picket-api-types.workspace = true
 picket-core.workspace = true
 picket-db.workspace = true
 rand.workspace = true
+reqwest.workspace = true
 secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
+tracing.workspace = true
 uuid.workspace = true
 zeroize.workspace = true

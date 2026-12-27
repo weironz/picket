@@ -223,6 +223,8 @@ async fn sql_ast_guard_mysql_websql_and_mysql_tls_scrubbing_e2e() {
             agent_id: None,
             env: AssetEnv::Dev,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: BTreeMap::new(),
         })
         .send()

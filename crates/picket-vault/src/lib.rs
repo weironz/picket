@@ -1,8 +1,13 @@
 //! Envelope encryption vault (`Root KEK` -> `DEK` -> `Asset Account Secret`) with AAD ciphertext-transplant protection.
 
 pub mod envelope;
+pub mod external;
 pub mod rotation;
 
+pub use external::{
+    ExternalProviderConfig, build_http_client_with_custom_ca, fetch_external_secret,
+    mask_secret_preview, parse_ext_reference, test_external_provider,
+};
 pub use rotation::{SealedSecret, VaultService, account_secret_aad};
 
 #[cfg(test)]

@@ -745,3 +745,67 @@ pub async fn create_bot(
 pub async fn delete_bot(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
     request_json("DELETE", &format!("/api/v1/bots/{id}"), None).await
 }
+
+// === Phase 7: Native LDAP/AD, External Secret Managers & Global PQC Policy ===
+
+pub async fn list_ldap_providers() -> Result<Vec<LdapProviderDto>, ApiClientError> {
+    request_json("GET", "/api/v1/ldap/providers", None).await
+}
+
+pub async fn create_ldap_provider(
+    req: &CreateLdapProviderRequest,
+) -> Result<LdapProviderDto, ApiClientError> {
+    request_json("POST", "/api/v1/ldap/providers", to_val(req)).await
+}
+
+pub async fn delete_ldap_provider(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/ldap/providers/{id}"), None).await
+}
+
+pub async fn test_ldap_provider(id: Uuid) -> Result<ConnectionTestResultDto, ApiClientError> {
+    request_json("POST", &format!("/api/v1/ldap/providers/{id}/test"), None).await
+}
+
+pub async fn sync_ldap_provider(id: Uuid) -> Result<LdapSyncResultDto, ApiClientError> {
+    request_json("POST", &format!("/api/v1/ldap/providers/{id}/sync"), None).await
+}
+
+pub async fn list_secret_providers() -> Result<Vec<ExternalSecretProviderDto>, ApiClientError> {
+    request_json("GET", "/api/v1/secret-providers", None).await
+}
+
+pub async fn create_secret_provider(
+    req: &CreateExternalSecretProviderRequest,
+) -> Result<ExternalSecretProviderDto, ApiClientError> {
+    request_json("POST", "/api/v1/secret-providers", to_val(req)).await
+}
+
+pub async fn delete_secret_provider(id: Uuid) -> Result<serde_json::Value, ApiClientError> {
+    request_json("DELETE", &format!("/api/v1/secret-providers/{id}"), None).await
+}
+
+pub async fn test_secret_provider(id: Uuid) -> Result<ConnectionTestResultDto, ApiClientError> {
+    request_json("POST", &format!("/api/v1/secret-providers/{id}/test"), None).await
+}
+
+pub async fn fetch_secret_provider_preview(
+    id: Uuid,
+    req: &FetchExternalSecretRequest,
+) -> Result<FetchExternalSecretResponse, ApiClientError> {
+    request_json(
+        "POST",
+        &format!("/api/v1/secret-providers/{id}/fetch"),
+        to_val(req),
+    )
+    .await
+}
+
+pub async fn get_pqc_policy() -> Result<PqcPolicyDto, ApiClientError> {
+    request_json("GET", "/api/v1/settings/pqc", None).await
+}
+
+pub async fn update_pqc_policy(
+    req: &UpdatePqcPolicyRequest,
+) -> Result<PqcPolicyDto, ApiClientError> {
+    request_json("PUT", "/api/v1/settings/pqc", to_val(req)).await
+}

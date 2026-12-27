@@ -7,7 +7,7 @@
   const textEnc = new TextEncoder();
   const textDec = new TextDecoder("utf-8", { fatal: false });
 
-  const XTERM_THEME = {
+  const XTERM_THEME_DARK = {
     background: "#05080f",
     foreground: "#e2e8f0",
     cursor: "#10b981",
@@ -30,6 +30,122 @@
     brightCyan: "#67e8f9",
     brightWhite: "#f8fafc",
   };
+
+  const XTERM_THEME_LIGHT = {
+    background: "#f8fafc",
+    foreground: "#0f172a",
+    cursor: "#059669",
+    cursorAccent: "#f8fafc",
+    selectionBackground: "rgba(5, 150, 105, 0.22)",
+    black: "#0f172a",
+    red: "#dc2626",
+    green: "#059669",
+    yellow: "#b45309",
+    blue: "#0284c7",
+    magenta: "#7c3aed",
+    cyan: "#0e7490",
+    white: "#cbd5e1",
+    brightBlack: "#475569",
+    brightRed: "#ef4444",
+    brightGreen: "#10b981",
+    brightYellow: "#d97706",
+    brightBlue: "#2563eb",
+    brightMagenta: "#9333ea",
+    brightCyan: "#0891b2",
+    brightWhite: "#334155",
+  };
+
+  const THEME_STORAGE_KEY = "picket_theme";
+  const DENSITY_STORAGE_KEY = "picket_density";
+
+  function getStoredTheme() {
+    try {
+      const v = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (v === "light" || v === "dark" || v === "system") return v;
+    } catch (_) {}
+    return "light";
+  }
+
+  function resolveTheme(mode) {
+    if (mode === "system") {
+      try {
+        return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      } catch (_) {
+        return "light";
+      }
+    }
+    return mode === "dark" ? "dark" : "light";
+  }
+
+  function getXtermTheme() {
+    return resolveTheme(getStoredTheme()) === "dark" ? XTERM_THEME_DARK : XTERM_THEME_LIGHT;
+  }
+
+  function getStoredDensity() {
+    try {
+      const v = window.localStorage.getItem(DENSITY_STORAGE_KEY);
+      if (v === "compact" || v === "comfortable") return v;
+    } catch (_) {}
+    return "comfortable";
+  }
+
+  function syncLiveTerminalThemes(xtermTheme) {
+    sessions.forEach((s) => {
+      if (s && s.term && s.term.options) {
+        s.term.options.theme = xtermTheme;
+      }
+    });
+    replayTerms.forEach((entry) => {
+      if (entry && entry.term && entry.term.options) {
+        entry.term.options.theme = xtermTheme;
+      }
+    });
+  }
+
+  function applyTheme(modeOverride) {
+    const mode = modeOverride || getStoredTheme();
+    const resolved = resolveTheme(mode);
+    document.documentElement.setAttribute("data-theme", resolved);
+    document.documentElement.setAttribute("data-density", getStoredDensity());
+    syncLiveTerminalThemes(resolved === "dark" ? XTERM_THEME_DARK : XTERM_THEME_LIGHT);
+    return resolved;
+  }
+
+  function setTheme(mode) {
+    const valid = mode === "dark" || mode === "system" ? mode : "light";
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, valid);
+    } catch (_) {}
+    return applyTheme(valid);
+  }
+
+  function setDensity(density) {
+    const valid = density === "compact" ? "compact" : "comfortable";
+    try {
+      window.localStorage.setItem(DENSITY_STORAGE_KEY, valid);
+    } catch (_) {}
+    document.documentElement.setAttribute("data-density", valid);
+    return valid;
+  }
+
+  try {
+    const mql = window.matchMedia("(prefers-color-scheme: dark)");
+    if (mql && typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", () => {
+        if (getStoredTheme() === "system") applyTheme("system");
+      });
+    }
+  } catch (_) {}
+
+  window.PicketTheme = {
+    get: getStoredTheme,
+    resolved: () => resolveTheme(getStoredTheme()),
+    set: setTheme,
+    apply: applyTheme,
+    getDensity: getStoredDensity,
+    setDensity,
+  };
+  applyTheme();
 
   function buildWsUrl(path) {
     if (path.startsWith("ws://") || path.startsWith("wss://")) return path;
@@ -88,6 +204,7 @@
     let cleanup = () => {};
     let getSize = () => ({ cols: 120, rows: 36 });
 
+    let termInstance = null;
     if (hasXterm) {
       const term = new window.Terminal({
         cursorBlink: !readOnly,
@@ -97,8 +214,9 @@
         fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace',
         fontSize: 13.5,
         lineHeight: 1.25,
-        theme: XTERM_THEME,
+        theme: getXtermTheme(),
       });
+      termInstance = term;
 
       let fitAddon = null;
       if (window.FitAddon && typeof window.FitAddon.FitAddon === "function") {
@@ -220,7 +338,7 @@
       writer("\r\n\x1b[2m[连接已关闭]\x1b[0m\r\n");
     };
 
-    sessions.set(containerId, { ws, cleanup });
+    sessions.set(containerId, { ws, cleanup, term: termInstance });
   }
 
   function unmountTerminal(containerId) {
@@ -320,7 +438,7 @@
           convertEol: false,
           fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, monospace',
           fontSize: 13,
-          theme: XTERM_THEME,
+          theme: getXtermTheme(),
         });
         let fitAddon = null;
         if (window.FitAddon && typeof window.FitAddon.FitAddon === "function") {

@@ -193,6 +193,8 @@ async fn rest_ws_ssh_live_watch_sftp_and_recording_e2e() {
             agent_id: None,
             env: AssetEnv::Dev,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: Default::default(),
         })
         .send()

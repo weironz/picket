@@ -231,7 +231,17 @@ current-context: {name}\n",
         let reqwest_method = reqwest::Method::from_bytes(method.as_str().as_bytes())
             .map_err(|e| AppError::BadRequest(format!("unsupported HTTP method: {e}")))?;
 
-        let mut upstream_req = self.http.request(reqwest_method, &upstream_url);
+        let http_client = if let Some(pem) = asset
+            .custom_ca_pem
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            picket_vault::build_http_client_with_custom_ca(Some(pem), Duration::from_secs(30))?
+        } else {
+            self.http.clone()
+        };
+        let mut upstream_req = http_client.request(reqwest_method, &upstream_url);
         if let Some(ref token) = sa_token {
             upstream_req = upstream_req.bearer_auth(token);
         }

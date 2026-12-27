@@ -187,6 +187,8 @@ async fn remote_rotation_command_review_and_pg_listen_notify_ha_e2e() {
             agent_id: None,
             env: AssetEnv::Dev,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: BTreeMap::new(),
         })
         .send()
@@ -273,6 +275,8 @@ async fn remote_rotation_command_review_and_pg_listen_notify_ha_e2e() {
             agent_id: None,
             env: AssetEnv::Dev,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: BTreeMap::new(),
         })
         .send()

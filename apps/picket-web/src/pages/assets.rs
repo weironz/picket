@@ -4,8 +4,9 @@ use dioxus::prelude::*;
 use picket_api_types::{
     AgentDto, AgentStatus, AssetAuthMode, AssetDto, AssetEnv, AssetGroupDto, AssetProtocol,
     BulkImportAssetsRequest, CreateAssetAccountRequest, CreateAssetGroupRequest,
-    CreateAssetRequest, CreateRotationScheduleRequest, RotateAccountSecretRequest,
-    RotationScheduleDto, SecretType, SshCaPublicKeyResponse,
+    CreateAssetRequest, CreateRotationScheduleRequest, PqcMode, PqcPolicyDto,
+    RotateAccountSecretRequest, RotationScheduleDto, SecretType, SshCaPublicKeyResponse,
+    UpdatePqcPolicyRequest,
 };
 use uuid::Uuid;
 
@@ -27,6 +28,8 @@ pub fn AssetsPage() -> Element {
     let mut auth_mode = use_signal(|| "ssh_ca".to_string());
     let mut selected_agent_id = use_signal(String::new);
     let mut env = use_signal(|| "dev".to_string());
+    let mut custom_ca_pem = use_signal(String::new);
+    let mut pqc_mode = use_signal(|| "preferred".to_string());
 
     let mut selected_asset_id = use_signal(|| Option::<Uuid>::None);
     let mut os_user = use_signal(|| "ops".to_string());
@@ -114,6 +117,10 @@ pub fn AssetsPage() -> Element {
                                                 port.set("3389".into());
                                                 auth_mode.set("vault".into());
                                             }
+                                            "vnc" => {
+                                                port.set("5900".into());
+                                                auth_mode.set("vault".into());
+                                            }
                                             _ => {
                                                 port.set("22".into());
                                             }
@@ -126,6 +133,7 @@ pub fn AssetsPage() -> Element {
                                     option { value: "redis", "Redis 缓存数据库 (port 6379)" }
                                     option { value: "k8s", "Kubernetes API 集群 (port 6443)" }
                                     option { value: "rdp", "Windows / Linux RDP 桌面 (port 3389)" }
+                                    option { value: "vnc", "VNC 远程桌面 (port 5900)" }
                                 }
                             }
                             div { class: "pk-field",
@@ -152,17 +160,37 @@ pub fn AssetsPage() -> Element {
                                 }
                             }
                         }
-                        div { class: "pk-field",
-                            label { class: "pk-label", "网络路由方式" }
-                            select { class: "pk-select", value: "{selected_agent_id}", onchange: move |e| selected_agent_id.set(e.value()),
-                                option { value: "", "网关直连 (Direct TCP)" }
-                                for ag in agents.read().iter().filter(|a| !matches!(a.status, AgentStatus::Revoked)) {
-                                    {
-                                        let st = if matches!(ag.status, AgentStatus::Online) { "在线" } else { "离线" };
-                                        let label = format!("穿透代理：{} ({st})", ag.name);
-                                        rsx! { option { value: "{ag.id}", "{label}" } }
+                        div { class: "pk-grid-2",
+                            div { class: "pk-field",
+                                label { class: "pk-label", "网络路由方式" }
+                                select { class: "pk-select", value: "{selected_agent_id}", onchange: move |e| selected_agent_id.set(e.value()),
+                                    option { value: "", "网关直连 (Direct TCP)" }
+                                    for ag in agents.read().iter().filter(|a| !matches!(a.status, AgentStatus::Revoked)) {
+                                        {
+                                            let st = if matches!(ag.status, AgentStatus::Online) { "在线" } else { "离线" };
+                                            let label = format!("穿透代理：{} ({st})", ag.name);
+                                            rsx! { option { value: "{ag.id}", "{label}" } }
+                                        }
                                     }
                                 }
+                            }
+                            div { class: "pk-field",
+                                label { class: "pk-label", "后量子密码（PQC）策略" }
+                                select { class: "pk-select", value: "{pqc_mode}", onchange: move |e| pqc_mode.set(e.value()),
+                                    option { value: "preferred", "优先混合 ML-KEM（推荐）" }
+                                    option { value: "required", "强制 ML-KEM 后量子" }
+                                    option { value: "default", "仅经典算法兼容" }
+                                }
+                            }
+                        }
+                        div { class: "pk-field",
+                            label { class: "pk-label", "每目标自定义根 CA PEM（可选，用于 K8s / HTTPS 严格校验）" }
+                            textarea {
+                                class: "pk-textarea",
+                                rows: "2",
+                                value: "{custom_ca_pem}",
+                                oninput: move |e| custom_ca_pem.set(e.value()),
+                                placeholder: "-----BEGIN CERTIFICATE----- ... -----END CERTIFICATE-----",
                             }
                         }
                         button {
@@ -175,6 +203,7 @@ pub fn AssetsPage() -> Element {
                                     "redis" => AssetProtocol::Redis,
                                     "k8s" => AssetProtocol::K8s,
                                     "rdp" => AssetProtocol::Rdp,
+                                    "vnc" => AssetProtocol::Vnc,
                                     _ => AssetProtocol::Ssh,
                                 };
                                 let default_port = match proto {
@@ -183,7 +212,12 @@ pub fn AssetsPage() -> Element {
                                     AssetProtocol::Redis => 6379,
                                     AssetProtocol::K8s => 6443,
                                     AssetProtocol::Rdp => 3389,
+                                    AssetProtocol::Vnc => 5900,
                                     _ => 22,
+                                };
+                                let ca_opt = {
+                                    let t = custom_ca_pem.read().trim().to_string();
+                                    if t.is_empty() { None } else { Some(t) }
                                 };
                                 let req = CreateAssetRequest {
                                     name: name.read().clone(),
@@ -198,12 +232,15 @@ pub fn AssetsPage() -> Element {
                                         _ => AssetEnv::Dev,
                                     },
                                     host_key_fingerprint: None,
+                                    custom_ca_pem: ca_opt,
+                                    pqc_mode: PqcMode::parse(&pqc_mode.read()),
                                     tags: BTreeMap::new(),
                                 };
                                 spawn(async move {
                                     match api_client::create_asset(&req).await {
                                         Ok(created) => {
                                             name.set(String::new());
+                                            custom_ca_pem.set(String::new());
                                             selected_asset_id.set(Some(created.id));
                                             ctx.show_info(format!("已创建资产：{} ({})", created.name, created.protocol.as_str()));
                                             reload();
@@ -417,11 +454,21 @@ pub fn AssetsPage() -> Element {
                                         AssetProtocol::Mysql => "pk-badge pk-badge-amber",
                                         AssetProtocol::K8s => "pk-badge pk-badge-green",
                                         AssetProtocol::Rdp => "pk-badge pk-badge-blue",
+                                        AssetProtocol::Vnc => "pk-badge pk-badge-amber",
                                         _ => "pk-badge pk-badge-slate",
                                     };
                                     rsx! {
                                         tr { key: "{asset.id}",
-                                            td { style: "font-weight: 600;", "{asset.name}" }
+                                            td {
+                                                style: "font-weight: 600;",
+                                                "{asset.name} "
+                                                if asset.has_custom_ca {
+                                                    span { class: "pk-badge pk-badge-green", title: "已配置每目标自定义根 CA", "CA" }
+                                                }
+                                                if matches!(asset.pqc_mode, PqcMode::Required) {
+                                                    span { class: "pk-badge pk-badge-amber", style: "margin-left: 4px;", "PQC!" }
+                                                }
+                                            }
                                             td { span { class: "{proto_badge}", "{asset.protocol.as_str()}" } }
                                             td { class: "pk-mono", "{asset.host}:{asset.port}" }
                                             td { span { class: "pk-badge pk-badge-blue", "{asset.env.as_str()}" } }
@@ -654,6 +701,15 @@ pub fn AssetsPage() -> Element {
 pub fn SettingsCaPage() -> Element {
     let mut ctx = use_context::<AppContext>();
     let mut ca = use_signal(|| Option::<SshCaPublicKeyResponse>::None);
+    let mut pqc = use_signal(|| Option::<PqcPolicyDto>::None);
+
+    let reload_pqc = move || {
+        spawn(async move {
+            if let Ok(p) = api_client::get_pqc_policy().await {
+                pqc.set(Some(p));
+            }
+        });
+    };
 
     use_effect(move || {
         spawn(async move {
@@ -662,15 +718,68 @@ pub fn SettingsCaPage() -> Element {
                 Err(e) => ctx.show_error(e.message),
             }
         });
+        reload_pqc();
     });
+
+    let save_pqc = move |mode: PqcMode, label: &'static str| {
+        spawn(async move {
+            match api_client::update_pqc_policy(&UpdatePqcPolicyRequest { ssh_kex_mode: mode })
+                .await
+            {
+                Ok(updated) => {
+                    pqc.set(Some(updated));
+                    ctx.show_info(format!(
+                        "已更新全局 PQC 策略：{label}（重启网关后对新监听生效）"
+                    ));
+                }
+                Err(e) => ctx.show_error(e.message),
+            }
+        });
+    };
 
     rsx! {
         ConsoleShell { active: "ca".to_string(),
             div { class: "pk-page",
                 div { class: "pk-page-header",
                     div {
-                        h1 { class: "pk-page-title", "内置 SSH 用户证书 CA" }
-                        p { class: "pk-page-desc", "在目标 Linux 主机配置信任此 Ed25519 CA 公钥后，即可彻底告别静态密码与私钥分发，享受 5 分钟短效证书自动签发。" }
+                        h1 { class: "pk-page-title", "SSH 用户 CA 与后量子密码（PQC）" }
+                        p { class: "pk-page-desc", "管理内置 Ed25519 SSH 用户 CA 公钥，并配置全局混合 ML-KEM 后量子密钥协商策略（mlkem768x25519-sha256 / RFC 10042）。" }
+                    }
+                }
+
+                div { class: "pk-card", style: "margin-bottom: 16px;",
+                    h3 { style: "margin-top: 0;", "全局后量子密码（PQC）密钥协商策略" }
+                    p { style: "font-size: 13px; color: var(--text-secondary); margin: 0 0 12px;",
+                        "纯 Rust `russh` 已内置 `mlkem768x25519-sha256`、`mlkem768nistp256-sha256` 与 `mlkem1024nistp384-sha384`；TLS 同样支持混合后量子密钥交换。"
+                    }
+                    if let Some(policy) = pqc.read().clone() {
+                        {
+                            let algos = policy.algorithms.join(", ");
+                            rsx! {
+                                div { style: "display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;",
+                                    button {
+                                        class: if policy.ssh_kex_mode == PqcMode::Preferred { "pk-btn pk-btn-primary" } else { "pk-btn" },
+                                        onclick: move |_| save_pqc(PqcMode::Preferred, "优先混合 ML-KEM（推荐）"),
+                                        "优先混合 ML-KEM（推荐）"
+                                    }
+                                    button {
+                                        class: if policy.ssh_kex_mode == PqcMode::Required { "pk-btn pk-btn-primary" } else { "pk-btn" },
+                                        onclick: move |_| save_pqc(PqcMode::Required, "强制后量子 ML-KEM"),
+                                        "强制后量子 ML-KEM"
+                                    }
+                                    button {
+                                        class: if policy.ssh_kex_mode == PqcMode::Default { "pk-btn pk-btn-primary" } else { "pk-btn" },
+                                        onclick: move |_| save_pqc(PqcMode::Default, "仅经典算法兼容"),
+                                        "仅经典算法兼容"
+                                    }
+                                }
+                                div { class: "pk-code-box",
+                                    "当前生效 KEX 算法优先级: {algos}"
+                                }
+                            }
+                        }
+                    } else {
+                        div { style: "color: var(--text-muted); font-size: 13px;", "正在读取 PQC 策略..." }
                     }
                 }
 

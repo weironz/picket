@@ -142,6 +142,8 @@ async fn mcp_gateway_readonly_risk_block_write_human_approval_and_nl_to_cedar() 
             agent_id: None,
             env: AssetEnv::Dev,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: Default::default(),
         })
         .send()

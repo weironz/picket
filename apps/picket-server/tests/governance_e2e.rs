@@ -380,6 +380,8 @@ async fn asset_groups_cedar_bulk_import_rotation_and_sso_e2e() {
         agent_id: None,
         env: AssetEnv::Dev,
         host_key_fingerprint: None,
+        custom_ca_pem: None,
+        pqc_mode: picket_api_types::PqcMode::default(),
         tags: BTreeMap::new(),
     };
 

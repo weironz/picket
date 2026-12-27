@@ -129,6 +129,11 @@ pub fn ConsoleShell(active: String, children: Element) -> Element {
                             class: if active == "ca" { "pk-nav-item active" } else { "pk-nav-item" },
                             "SSH 用户 CA"
                         }
+                        Link {
+                            to: Route::SettingsAppearance {},
+                            class: if active == "appearance" { "pk-nav-item active" } else { "pk-nav-item" },
+                            "外观设置"
+                        }
 
                         if is_admin {
                             div { class: "pk-nav-section", "零信任治理" }

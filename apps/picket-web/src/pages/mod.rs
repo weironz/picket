@@ -1,4 +1,5 @@
 pub mod agents;
+pub mod appearance;
 pub mod approvals;
 pub mod assets;
 pub mod audit;
@@ -10,5 +11,6 @@ pub mod rdp_desktop;
 pub mod sql_workbench;
 pub mod sso;
 pub mod users;
+pub mod vnc_desktop;
 pub mod web_apps;
 pub mod workspace;

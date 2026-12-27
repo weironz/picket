@@ -76,6 +76,8 @@ pub struct AssetRow {
     pub auth_mode: String,
     pub agent_id: Option<Uuid>,
     pub host_key_fingerprint: Option<String>,
+    pub custom_ca_pem: Option<String>,
+    pub pqc_mode: String,
     pub tags: serde_json::Value,
     pub env: String,
     pub created_at: DateTime<Utc>,

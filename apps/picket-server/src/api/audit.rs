@@ -459,6 +459,7 @@ fn joined_to_dto(row: SessionJoinedRow) -> SessionDto {
             "redis" => AssetProtocol::Redis,
             "k8s" => AssetProtocol::K8s,
             "rdp" => AssetProtocol::Rdp,
+            "vnc" => AssetProtocol::Vnc,
             _ => AssetProtocol::Ssh,
         },
         client_source: match row.client_source.as_str() {
@@ -468,6 +469,7 @@ fn joined_to_dto(row: SessionJoinedRow) -> SessionDto {
             "native_mysql" => SessionClientSource::NativeMysql,
             "native_redis" => SessionClientSource::NativeRedis,
             "k8s_proxy" => SessionClientSource::K8sProxy,
+            "web_vnc" => SessionClientSource::WebVnc,
             _ => SessionClientSource::Web,
         },
         client_ip: row.client_ip,

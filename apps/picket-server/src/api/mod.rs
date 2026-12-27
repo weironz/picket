@@ -9,12 +9,16 @@ pub mod enterprise;
 pub mod governance;
 pub mod jit;
 pub mod k8s;
+pub mod ldap;
 pub mod mcp;
 pub mod policies;
+pub mod pqc;
 pub mod rdp;
+pub mod secret_providers;
 pub mod sftp;
 pub mod tickets;
 pub mod users;
+pub mod vnc;
 pub mod web_apps;
 
 use axum::Router;
@@ -158,6 +162,36 @@ pub fn router() -> Router<AppState> {
             "/sso/providers/{id}/sync",
             post(governance::sync_sso_directory),
         )
+        // Native LDAP / Active Directory Authentication & Directory Sync
+        .route(
+            "/ldap/providers",
+            get(ldap::list_providers).post(ldap::create_provider),
+        )
+        .route("/ldap/providers/{id}", delete(ldap::delete_provider))
+        .route("/ldap/providers/{id}/test", post(ldap::test_provider))
+        .route("/ldap/providers/{id}/sync", post(ldap::sync_provider))
+        // External Secret Managers (Infisical / HashiCorp Vault / OpenBao)
+        .route(
+            "/secret-providers",
+            get(secret_providers::list_providers).post(secret_providers::create_provider),
+        )
+        .route(
+            "/secret-providers/{id}",
+            delete(secret_providers::delete_provider),
+        )
+        .route(
+            "/secret-providers/{id}/test",
+            post(secret_providers::test_provider),
+        )
+        .route(
+            "/secret-providers/{id}/fetch",
+            post(secret_providers::fetch_secret_preview),
+        )
+        // Global Post-Quantum Cryptography (PQC) Policy
+        .route(
+            "/settings/pqc",
+            get(pqc::get_pqc_policy).put(pqc::update_pqc_policy),
+        )
         // Cedar Policies, Simulator & NL-to-Cedar Drafting
         .route(
             "/policies",
@@ -223,10 +257,11 @@ pub fn router() -> Router<AppState> {
         .route("/k8s/{asset_id}/pods", get(k8s::list_k8s_pods))
         .route("/k8s/{asset_id}", any(k8s::proxy_k8s_root))
         .route("/k8s/{asset_id}/{*path}", any(k8s::proxy_k8s_path))
-        // Binary WebSocket Terminal, K8s Pod Exec, RDP Desktop & Admin Live Watch
+        // Binary WebSocket Terminal, K8s Pod Exec, RDP Desktop, VNC Desktop & Admin Live Watch
         .route("/ws/ssh", get(ws::ssh_ws::ws_ssh_handler))
         .route("/ws/k8s/{asset_id}/exec", get(k8s::ws_k8s_exec))
         .route("/ws/rdp/{asset_id}/{account_id}", get(rdp::ws_rdp_handler))
+        .route("/ws/vnc/{asset_id}/{account_id}", get(vnc::ws_vnc_handler))
         .route(
             "/ws/watch/{session_id}",
             get(ws::live_watch_ws::ws_live_watch_handler),

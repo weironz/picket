@@ -213,6 +213,8 @@ async fn jit_approval_workflow_self_approval_block_cedar_enforcement_and_hmac_we
             agent_id: None,
             env: AssetEnv::Prod,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: Default::default(),
         })
         .send()

@@ -12,6 +12,6 @@ pub use bridge::{
 };
 pub use registry::{ActiveSessionMeta, ActiveSessionRegistry, RegisteredSession};
 pub use router::CompoundSshLogin;
-pub use server::{SshGatewayDeps, SshGatewayServer};
+pub use server::{SshGatewayDeps, SshGatewayServer, pqc_kex_algorithm_names, pqc_preferred_kex};
 pub use sftp_tap::SftpTapInspector;
 pub use upstream::UpstreamConnector;

@@ -98,7 +98,7 @@ impl AppState {
         let policy_evaluator = PolicyEvaluator::new(repo.clone(), event_bus_trait.clone())?;
         let risk_matcher = CommandRiskMatcher::new(repo.clone(), event_bus_trait.clone()).await?;
         let command_writer = AsyncCommandWriter::spawn(repo.clone());
-        let recording_store = RecordingStore::from_config(&config.storage)?;
+        let recording_store = RecordingStore::init_from_config(&config.storage).await?;
         let registry = ActiveSessionRegistry::new(event_bus_trait.clone());
         let tunnel_registry = AgentTunnelRegistry::new();
         let webhook_notifier = WebhookNotifier::new(pool.clone(), vault.clone())?;
@@ -241,6 +241,17 @@ impl AppState {
             policy: self.policy_evaluator.clone(),
             tunnel_registry: self.tunnel_registry.clone(),
             recording_store: self.recording_store.clone(),
+        }
+    }
+
+    #[must_use]
+    pub fn vnc_gateway_deps(&self) -> picket_gateway_vnc::VncGatewayDeps {
+        picket_gateway_vnc::VncGatewayDeps {
+            node_id: self.node_id.clone(),
+            repo: self.repo.clone(),
+            vault: self.vault.clone(),
+            policy: self.policy_evaluator.clone(),
+            tunnel_registry: self.tunnel_registry.clone(),
         }
     }
 }

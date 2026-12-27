@@ -168,6 +168,8 @@ async fn k8s_proxy_kubeconfig_bearer_injection_cedar_and_audit() {
             agent_id: None,
             env: AssetEnv::Dev,
             host_key_fingerprint: None,
+            custom_ca_pem: None,
+            pqc_mode: picket_api_types::PqcMode::default(),
             tags: Default::default(),
         })
         .send()
